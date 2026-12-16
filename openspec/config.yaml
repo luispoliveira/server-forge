@@ -1,0 +1,26 @@
+schema: spec-driven
+
+context: |
+  ## Project
+  server-forge configures a fresh Ubuntu server (24.04 LTS and 26.04 LTS only) for production with one
+  command run on the server as root: `sh -c "$(curl -fsSL …/tools/install.sh)"`. Bash only; the TUI uses
+  gum (pinned, sha256-checked) with a plain bash fallback. Sister project: luispoliveira/server-shell
+  (user shell); server-forge only calls its install.sh, it never copies its code.
+  Every artifact, the code, the TUI and the commits are in English.
+
+  ## Process Rules
+  - Never invent functionality. If behaviour is not decided in the requirements, a design.md or a closed question, the spec marks it as BLOCKED and does not specify it.
+  - Spec Driven Development is mandatory: spec → tests → production code, in this order.
+  - Never reopen access on uninstall: the admin user, the SSH hardening and the firewall are left in place.
+
+rules:
+  proposal:
+    - "List every open question the change depends on; behaviour that depends on an open question is marked BLOCKED, never specified"
+  tasks:
+    - "SDD: every feature task is preceded by its test-writing task (unit and/or integration). Tests are written and reviewed before production code, never after"
+
+operations:
+  apply:
+    guidance:
+      - "SDD: for each feature task, write its tests first and confirm they fail, then write the production code until they pass"
+      - "Never implement a task or requirement marked BLOCKED; stop and report it"
