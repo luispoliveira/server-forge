@@ -28,11 +28,10 @@ plan_base() {
 }
 
 apply_base() {
-  export DEBIAN_FRONTEND=noninteractive
   apt-get update -q
-  apt-get -y -q -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold upgrade
+  apt_get upgrade
   # shellcheck disable=SC2086
-  apt-get install -y -q $BASE_PACKAGES
+  apt_get install $BASE_PACKAGES
   [ "$(hostname)" = "$SF_HOSTNAME" ] || hostnamectl set-hostname "$SF_HOSTNAME"
   grep -qw -- "$SF_HOSTNAME" /etc/hosts || printf '127.0.1.1 %s\n' "$SF_HOSTNAME" >>/etc/hosts
   timedatectl set-timezone "$SF_TIMEZONE"

@@ -26,7 +26,7 @@ plan_ufw() {
 
 apply_ufw() {
   local r
-  DEBIAN_FRONTEND=noninteractive apt-get install -y -q ufw
+  apt_get install ufw
   ufw default deny incoming
   ufw default allow outgoing
   for r in $(ufw_rules); do

@@ -70,6 +70,14 @@ gen_password() {
   printf '%s' "${raw:0:24}"
 }
 
+# apt_get ARGS...: non-interactive apt-get; when it fails (e.g. 404 because a mirror republished since the last
+# update), refresh the lists once and retry.
+apt_get() {
+  local o=(-y -q -o Acquire::Retries=3 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
+  DEBIAN_FRONTEND=noninteractive apt-get "${o[@]}" "$@" && return
+  apt-get update -q -o Acquire::Retries=3 && DEBIAN_FRONTEND=noninteractive apt-get "${o[@]}" "$@"
+}
+
 valid_port() { [[ $1 =~ ^[0-9]{1,5}$ ]] && [ "$1" -ge 1 ] && [ "$1" -le 65535 ]; }
 
 # The port sshd uses now (first one), from its effective config.

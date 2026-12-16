@@ -5,7 +5,7 @@ SF=/src/bin/server-forge
 FAILS=0
 pass() { printf '  ok   %s\n' "$*"; }
 fail() { printf '  FAIL %s\n' "$*"; FAILS=$((FAILS + 1)); }
-check() { local name=$1; shift; if "$@" >/dev/null 2>&1; then pass "$name"; else fail "$name"; fi; }
+check() { local name=$1 out; shift; if out=$("$@" 2>&1); then pass "$name"; else fail "$name"; printf '%s\n' "$out" | sed 's/^/       | /' | tail -8; fi; }
 check_not() { local name=$1; shift; if "$@" >/dev/null 2>&1; then fail "$name"; else pass "$name"; fi; }
 # check_out NAME PATTERN CMD...: CMD's stdout+stderr matches the extended regex PATTERN
 check_out() { local name=$1 pat=$2 out; shift 2; out=$("$@" 2>&1); if grep -Eq -- "$pat" <<<"$out"; then pass "$name"; else fail "$name"; printf '%s\n' "$out" | sed 's/^/       | /' | tail -15; fi; }
