@@ -82,6 +82,9 @@ tick its items here and add `_(change <name>)_`.
 
 - [ ] `tailscale` (optional): join with an auth key; option to close public SSH.
 - [ ] NGINX site templates (static, reverse proxy + WebSocket) as a `server-forge site add` command — open question.
+- [ ] Make GitHub Actions green (deferred here by the owner, 2026-12-16). State then: the suite passes locally on
+  24.04 and 26.04, CI fails on runner-only issues (security.ubuntu.com 404s while mirrors republish, flaky early
+  steps). Start from `gh run view --log-failed` on the latest run.
 - [ ] Vault note "Configurações de Servidores - 2027" points to this repo (done with phase 1).
 
 ## Risks
