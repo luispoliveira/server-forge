@@ -10,8 +10,9 @@ docker build -q --build-arg BASE="$base" -t "$image" . >/dev/null
 failed=0
 for t in "$@"; do
   echo "== $t ($base)"
+  # dockerd cannot put overlay on the container's overlay: its data dirs are anonymous volumes, removed with it.
   cid=$(docker run -d --privileged --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw \
-    --tmpfs /run --tmpfs /run/lock "$image")
+    --tmpfs /run --tmpfs /run/lock -v /var/lib/docker -v /var/lib/containerd "$image")
   # Wait for boot to finish: tmp.mount and friends must not land on top of files a test already wrote.
   for _ in $(seq 120); do
     case $(docker exec "$cid" systemctl is-system-running 2>/dev/null) in running | degraded) break ;; esac
@@ -19,6 +20,6 @@ for t in "$@"; do
   done
   docker exec "$cid" umount /etc/hostname # Docker bind-mounts it; hostnamectl needs to replace it as on a VM
   docker exec "$cid" bash "/src/$t" || failed=1
-  docker rm -f "$cid" >/dev/null
+  docker rm -fv "$cid" >/dev/null
 done
 exit "$failed"

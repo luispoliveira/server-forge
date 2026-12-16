@@ -4,13 +4,6 @@
 . /src/tests/helpers.sh
 make_answers
 
-# inst COMPONENTS [KEY=value...]: headless install of only COMPONENTS, extra answers last so they win.
-inst() {
-  local c=$1; shift
-  { cat /root/answers.env; echo "SF_COMPONENTS=\"$c\""; printf '%s\n' "$@"; } > /var/tmp/p.env
-  "$SF" install --yes --config /var/tmp/p.env
-}
-installed() { [ "$(dpkg-query -W -f '${db:Status-Status}' "$1" 2>/dev/null)" = installed ]; }
 apt_value() { apt-config dump "$1" | sed -n "s/^$1 \"\(.*\)\";\$/\1/p"; }
 
 echo "unattended-upgrades: validation"

@@ -44,6 +44,11 @@ check_out "minimal selects every component in order" '^Components: base admin-us
 check_out "protection runs after access" '^Components: ssh crowdsec audit$' "$SF" plan --yes --config /var/tmp/order2.env
 { cat /root/answers.env; echo 'SF_COMPONENTS="ssh base"'; } > /var/tmp/order.env
 check_out "explicit components keep fixed order" '^Components: base ssh$' "$SF" plan --yes --config /var/tmp/order.env
+{ cat /root/answers.env; echo 'SF_PROFILE=docker-host'; } > /var/tmp/dh.env
+check_out "docker-host adds docker and server-shell last" '^Components: base admin-user ufw ssh crowdsec unattended-upgrades audit docker server-shell$' "$SF" plan --yes --config /var/tmp/dh.env
+{ cat /root/answers.env; echo 'SF_PROFILE=web'; } > /var/tmp/web.env
+check_out "web adds server-shell" '^Components: base admin-user ufw ssh crowdsec unattended-upgrades audit server-shell$' "$SF" plan --yes --config /var/tmp/web.env
+check_out "skipped component shown in the plan" '^  server-shell: SKIP: ' "$SF" plan --yes --config /var/tmp/web.env
 { cat /root/answers.env; echo 'SF_PROFILE=gaming'; } > /var/tmp/prof.env
 check_not "unknown profile refused" "$SF" plan --yes --config /var/tmp/prof.env
 { cat /root/answers.env; echo 'SF_COMPONENTS="base nope"'; } > /var/tmp/comp.env

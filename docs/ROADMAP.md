@@ -23,7 +23,7 @@ tick its items here and add `_(change <name>)_`.
 | Zabbix | Agent 2, version 7.0 or 8.0 chosen in the wizard (must not be newer than the server). |
 | TLS | NGINX + certbot from the distro. |
 | Node | Node 26 LTS via mise (installed by server-shell) + PM2, in the admin user's home. |
-| Docker × UFW | Published ports bound to 127.0.0.1 by default (`daemon.json`), exposed through NGINX. |
+| Docker × UFW | Published ports bound to 127.0.0.1 by default (`daemon.json`: `ip` for the default bridge, `default-network-opts` for Compose networks), exposed through NGINX. |
 | Backups | restic to SFTP (storage box), systemd timer, `pg_dump` before the snapshot when PostgreSQL is installed. |
 | Tests | Docker (systemd as PID 1, privileged) + GitHub Actions, matrix 24.04/26.04. |
 
@@ -66,10 +66,10 @@ tick its items here and add `_(change <name>)_`.
 
 ## Phase 3 — `docker-host` and `web` foundations
 
-- [ ] `server-shell`: runs server-shell's `install.sh` for the admin user (profile `server`).
-- [ ] `docker`: official repo, Compose v2, `daemon.json` with `"ip": "127.0.0.1"`, admin in group `docker`.
+- [x] `server-shell`: runs server-shell's `install.sh` for the admin user (profile `server`), only on a terminal (sudo password); skipped with `--yes` _(change `docker-host`)_
+- [x] `docker`: official repo, Compose v2, `daemon.json` with `"ip": "127.0.0.1"` and `default-network-opts`, admin in group `docker` _(change `docker-host`)_
 - [ ] `nginx`: distro nginx + certbot, hardened defaults (`server_tokens off`, security headers, rate-limit zones), UFW 80/443; installs CrowdSec's nginx collection when `crowdsec` is present.
-- [ ] `zabbix-agent`: agent 2, 7.0 or 8.0 repo, `Server`/`ServerActive`/`Hostname` from the wizard, UFW 10050 from the server IP only.
+- [ ] `zabbix-agent`: agent 2, 7.0 or 8.0 repo, `Server`/`ServerActive`/`Hostname` from the wizard, optional PSK, UFW 10050 from the server IP only.
 
 ## Phase 4 — `web` and `db`
 

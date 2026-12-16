@@ -121,6 +121,13 @@ current_ssh_port() {
   printf '%s' "${p:-22}"
 }
 
+# need_admin COMPONENT: dies unless SF_ADMIN_USER exists or admin-user is selected (SELECTED, set by install).
+need_admin() {
+  [ -n "${SF_ADMIN_USER:-}" ] || die "$1 needs SF_ADMIN_USER"
+  id "$SF_ADMIN_USER" >/dev/null 2>&1 || [[ ${SELECTED:-} == *" admin-user "* ]] ||
+    die "$1: admin user $SF_ADMIN_USER does not exist: select admin-user too"
+}
+
 # admin_home USER
 admin_home() { { getent passwd "$1" || true; } | cut -d: -f6; }
 

@@ -9,7 +9,8 @@ SF_ROOT=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
 . "$SF_ROOT/lib/ui.sh"
 exec 3>&1
 
-ORDER=(base admin-user ufw ssh crowdsec unattended-upgrades audit) # run order; every component lives in components/<name>.sh
+ORDER=(base admin-user ufw ssh crowdsec unattended-upgrades audit docker server-shell) # run order; every component lives in components/<name>.sh
+# server-shell is last: a wrong sudo password there blocks nothing else.
 PROTECTED=" base admin-user ufw ssh "  # uninstall never reopens access
 PROFILE_NAMES=(minimal web docker-host db)
 for c in "${ORDER[@]}"; do
@@ -65,11 +66,12 @@ answer_keys() {
 tty_ok() { { : </dev/tty; } 2>/dev/null; }
 
 cmd_install() {
-  local mode=$1 c interactive= selected pre pw
+  local mode=$1 c interactive= selected pre pw reason
   require_system
   [ -f "$ANSWERS" ] && load_answers "$ANSWERS"
   [ -n "$CONFIG" ] && load_answers "$CONFIG"
   [ -z "$YES" ] && tty_ok && interactive=1
+  export SF_INTERACTIVE=$interactive
   : "${SF_PROFILE:=minimal}"
   [[ " ${PROFILE_NAMES[*]} " == *" $SF_PROFILE "* ]] || die "unknown profile: $SF_PROFILE (${PROFILE_NAMES[*]})"
 
@@ -83,6 +85,7 @@ cmd_install() {
   fi
   selected=$(ordered "${SF_ONLY:-${SF_COMPONENTS:-$(profile_components "$SF_PROFILE")}}")
   [ -n "$selected" ] || die "no component selected"
+  SELECTED=" $selected " # for components that depend on another one being selected
 
   for c in $selected; do has_fn defaults "$c" && call defaults "$c"; done
   if [ -n "$interactive" ]; then
@@ -94,7 +97,9 @@ cmd_install() {
 
   ui_title "Plan"
   ui_info "Components: $selected"
-  for c in $selected; do call plan "$c" | sed "s/^/  $c: /" >&3; done
+  for c in $selected; do
+    if reason=$(skip_reason "$c"); then echo "SKIP: $reason"; else call plan "$c"; fi | sed "s/^/  $c: /" >&3
+  done
   [ "$mode" = plan ] && return
 
   if [ -n "$interactive" ]; then
@@ -103,7 +108,7 @@ cmd_install() {
     die "no terminal to confirm the plan: run again with --yes"
   fi
 
-  export SF_SECRET_NEW= SF_INTERACTIVE=$interactive
+  export SF_SECRET_NEW=
   if [[ " $selected " == *" admin-user "* ]] && [ -z "$(secret_get ADMIN_PASSWORD)" ]; then
     pw=${SF_TYPED_PASSWORD:-}
     [ -n "$pw" ] || { pw=$(gen_password); SF_SECRET_NEW=generated; }
@@ -116,7 +121,7 @@ cmd_install() {
 
   ui_title "Done"
   ui_info "Log: $LOG    Answers: $ANSWERS    Check any time: server-forge doctor"
-  [ "$SF_SECRET_NEW" = generated ] && ui_warn "Admin password (shown once, also in $SECRETS): $(secret_get ADMIN_PASSWORD)"
+  show_password
   return 0
 }
 
@@ -141,10 +146,22 @@ run_logged() {
   fi
 }
 
+# skip_reason COMPONENT: prints why the component cannot run now and succeeds; fails when it can run.
+skip_reason() { has_fn skip "$1" && call skip "$1"; }
+
+# The generated admin password, once per run, on the terminal only (never the log).
+show_password() {
+  [ "${SF_SECRET_NEW:-}" = generated ] && [ -z "${PW_SHOWN:-}" ] || return 0
+  ui_warn "Admin password (shown once, also in $SECRETS): $(secret_get ADMIN_PASSWORD)"
+  PW_SHOWN=1
+}
+
 apply_components() {
-  local c
+  local c reason
   ui_title "Apply"
   for c in $1; do
+    if reason=$(skip_reason "$c"); then ui_line SKIP "$c: $reason"; continue; fi
+    [ "$c" = server-shell ] && show_password # its sudo asks for this password
     run_logged apply "$c"
     state_add "component $c"
     ui_line OK "$c"
@@ -168,7 +185,7 @@ cmd_update() {
   list=$(installed_components) || true
   [ -n "$list" ] || die "no installation found ($STATE)"
   git -C "$SF_ROOT" pull --ff-only >&3 2>&1 || die "git pull failed in $SF_ROOT: fix the clone, then run update again"
-  SF_ONLY=$(printf '%s ' $list | sed 's/ $//') exec "$SF_ROOT/bin/server-forge" install --yes
+  SF_UPDATE=1 SF_ONLY=$(printf '%s ' $list | sed 's/ $//') exec "$SF_ROOT/bin/server-forge" install --yes
 }
 
 cmd_uninstall() {
@@ -176,6 +193,7 @@ cmd_uninstall() {
   require_system
   list=$(installed_components | tr '\n' ' ') || true # one line: "uninstall <name>" matches on " name "
   [ -n "$list" ] || die "no installation found ($STATE)"
+  [ -f "$ANSWERS" ] && load_answers "$ANSWERS" # e.g. the admin user whose shell server-shell removes
   if [ -n "${1:-}" ]; then
     [[ $PROTECTED == *" $1 "* ]] && die "$1 is protected: uninstall never reopens access (SSH, firewall, admin user)"
     [[ " $list " == *" $1 "* ]] || die "$1 is not installed"

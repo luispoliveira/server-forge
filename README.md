@@ -18,8 +18,8 @@ Plan
 Apply this plan? [Y/n]
 ```
 
-For your shell (zsh, prompt, CLI tools) see the sister project
-[server-shell](https://github.com/luispoliveira/server-shell).
+The admin's shell (zsh, prompt, CLI tools) comes from the sister project
+[server-shell](https://github.com/luispoliveira/server-shell), installed by the `server-shell` component.
 
 ## Supported systems
 
@@ -42,8 +42,8 @@ The wizard asks for a profile, the components, and their questions, shows a summ
 after you confirm. When it changes the SSH port it asks you to **log in from a new terminal** first; if that fails,
 the SSH change is rolled back and the old port stays open.
 
-At the end it prints the admin's sudo password once (if it generated it). It is also in
-`/etc/server-forge/secrets` (root only).
+It prints the admin's sudo password once (if it generated it): just before `server-shell` runs, because its `sudo`
+asks for it, or else at the end. It is also in `/etc/server-forge/secrets` (root only).
 
 ## Headless (cloud-init, a second server)
 
@@ -55,7 +55,9 @@ curl -fsSL https://raw.githubusercontent.com/luispoliveira/server-forge/main/too
 ```
 
 `--yes` skips the wizard and the confirmation; the login test is skipped too, so the SSH change relies on the other
-guards (the admin has a key, the firewall allows the new port, `sshd -t` passes).
+guards (the admin has a key, the firewall allows the new port, `sshd -t` passes). `server-shell` is skipped
+(`SKIP` in the plan and in the output): its packages need the admin's sudo password, so it is added later with
+`server-forge install` on a terminal. Once installed, `update` keeps it current without questions.
 
 ### Answers file
 
@@ -95,25 +97,41 @@ server-forge list                              components, profiles, what is ins
 | `admin-user` | creates the admin user in group `sudo` (password required for sudo); merges your key and root's keys into its `authorized_keys` |
 | `ufw` | default deny incoming / allow outgoing; allows the current SSH port, the new one and `SF_UFW_ALLOW`; enables UFW |
 | `ssh` | writes `/etc/ssh/sshd_config.d/00-server-forge.conf`: port, no root, no passwords, only the admin, `MaxAuthTries 3`, `LogLevel VERBOSE`; keeps OpenSSH's default (post-quantum) algorithms; reloads sshd, asks for a login test, then closes the old port |
-
 | `crowdsec` | adds CrowdSec's apt repository (key checked by sha256, no `curl | sh`), installs the engine and the nftables firewall bouncer, the `linux` and `sshd` collections, and the `server-forge` allowlist. No Console enrollment |
 | `unattended-upgrades` | security updates only (release and ESM security origins), optional automatic reboot; its own apt drop-in, no mail |
 | `audit` | auditd with a small rule set (identity files, sudoers, SSH config, server-forge, logins, time; keys `sf-*`); lynis at the end of the install and monthly |
+| `docker` | adds Docker's apt repository (key checked by sha256), installs Docker Engine, Compose v2 and buildx, writes `/etc/docker/daemon.json` (ports on 127.0.0.1, `local` log driver), adds the admin to group `docker` |
+| `server-shell` | runs server-shell's `install.sh` as the admin (`--profile server`; it may ask its own questions); `server-forge update` runs `server-shell update`, a second `install` leaves it alone. Only on a terminal |
 
-All seven are in every profile. `doctor` also prints `SKIP` (not possible here, e.g. auditd in a container), `WARN`
+| Profile | Components |
+|---|---|
+| `minimal` | `base admin-user ufw ssh crowdsec unattended-upgrades audit` |
+| `web` | minimal + `server-shell` |
+| `docker-host` | minimal + `docker server-shell` |
+| `db` | minimal + `server-shell` |
+
+Components always run in the order of the table above. `doctor` also prints `SKIP` (not possible here, e.g. auditd in a container), `WARN`
 (e.g. reboot required, lynis report older than 40 days) and `INFO` (the lynis hardening index and its age).
 
 **Banned yourself?** From the provider's console: `cscli decisions delete --ip <your ip>`, then add it to
 `SF_CROWDSEC_ALLOWLIST` and run `server-forge install` again. `ausearch -k sf-sshd` shows who changed the SSH config.
 
-More components (Docker, NGINX + certbot,
+**Docker ports.** Docker writes its own firewall rules, so UFW does not stop a published port. `daemon.json` makes
+`-p 8080:80` and Compose `ports: ["8080:80"]` listen on 127.0.0.1 only: put NGINX in front. To publish to the world
+on purpose, give the address: `-p 0.0.0.0:8080:80`. Swarm services ignore this setting. Members of group `docker`
+can get root without a password. The install stops before any change when `/etc/docker/daemon.json` already has other
+settings or when the distro's Docker packages (`docker.io`, `docker-compose-v2`, `containerd`, `runc`, …) are installed:
+move the file away or `apt-get purge` them first (`/var/lib/docker` is kept).
+
+More components (NGINX + certbot,
 Zabbix agent 2, PostgreSQL, Redis, Node via mise + PM2, restic backups, Tailscale) are on the
 [roadmap](docs/ROADMAP.md).
 
 `uninstall` never removes `base`, `admin-user`, `ufw` or `ssh`: undoing them would reopen the server.
 `uninstall crowdsec` purges CrowdSec and its repository (UFW stays as it is); `unattended-upgrades` removes only
 server-forge's drop-in (Ubuntu's default security updates continue); `audit` removes auditd and lynis but keeps logs
-and reports.
+and reports; `docker` purges the packages and removes its repository and `daemon.json` but keeps `/var/lib/docker` (images,
+volumes); `server-shell` runs `server-shell uninstall` as the admin (dotfiles back, system packages stay).
 
 ## What it writes
 
@@ -124,6 +142,7 @@ and reports.
 - `/etc/apt/sources.list.d/crowdsec.sources`, `/etc/apt/preferences.d/crowdsec`, `/etc/apt/keyrings/crowdsec.asc`
   and the nftables tables `crowdsec`/`crowdsec6` (next to UFW's)
 - `/etc/apt/apt.conf.d/52server-forge-upgrades`
+- `/etc/apt/sources.list.d/docker.sources`, `/etc/apt/keyrings/docker.asc`, `/etc/docker/daemon.json`
 - `/etc/audit/rules.d/50-server-forge.rules`, `server-forge-lynis.service` and `.timer` (the distro's daily
   `lynis.timer` is disabled)
 - the system changes listed per component above
