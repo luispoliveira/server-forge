@@ -1,0 +1,218 @@
+#!/usr/bin/env bash
+# server-forge: set up an Ubuntu 24.04/26.04 server for production. See README.md.
+set -euo pipefail
+
+SF_ROOT=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
+# shellcheck source=../lib/common.sh
+. "$SF_ROOT/lib/common.sh"
+# shellcheck source=../lib/ui.sh
+. "$SF_ROOT/lib/ui.sh"
+exec 3>&1
+
+ORDER=(base admin-user ufw ssh)        # run order; every component lives in components/<name>.sh
+PROTECTED=" base admin-user ufw ssh "  # uninstall never reopens access
+PROFILE_NAMES=(minimal web docker-host db)
+for c in "${ORDER[@]}"; do
+  # shellcheck source=/dev/null
+  . "$SF_ROOT/components/$c.sh"
+done
+
+usage() {
+  cat <<'EOF'
+Usage: server-forge <command> [options]
+
+Commands:
+  install [--config FILE] [--yes]   ask (wizard), show the plan, confirm, apply
+  plan    [--config FILE] [--yes]   show what install would change; changes nothing
+  doctor                            check the server against the installed components
+  update                            pull the latest server-forge and re-apply what is installed
+  uninstall [component]             remove installed components (access is never reopened)
+  list                              components, profiles and what is installed
+  help                              this text
+
+Options:
+  --config FILE   answers file (KEY=value), e.g. /etc/server-forge/answers.env from another server
+  --yes           no questions, no confirmation (answers come from --config and the saved answers)
+EOF
+}
+usage_error() { usage >&2; exit 2; }
+
+meta() { sed -n "s/^$2=\"\(.*\)\"$/\1/p" "$SF_ROOT/components/$1.sh"; }
+fn() { printf '%s_%s' "$1" "${2//-/_}"; } # fn apply admin-user -> apply_admin_user
+has_fn() { declare -F "$(fn "$1" "$2")" >/dev/null; }
+call() { local f; f=$(fn "$1" "$2"); "$f"; }
+
+profile_components() {
+  local c out=()
+  for c in "${ORDER[@]}"; do [[ " $(meta "$c" PROFILES) " == *" $1 "* ]] && out+=("$c"); done
+  printf '%s' "${out[*]}"
+}
+
+# Sorts a component list into run order; dies on an unknown name.
+ordered() {
+  local c out=() want=" $1 "
+  for c in $1; do [[ " ${ORDER[*]} " == *" $c "* ]] || die "unknown component: $c (see: server-forge list)"; done
+  for c in "${ORDER[@]}"; do [[ $want == *" $c "* ]] && out+=("$c"); done
+  printf '%s' "${out[*]}"
+}
+
+answer_keys() {
+  local c keys="SF_PROFILE SF_COMPONENTS"
+  for c in "${ORDER[@]}"; do keys+=" $(meta "$c" KEYS)"; done
+  printf '%s' "$keys"
+}
+
+tty_ok() { { : </dev/tty; } 2>/dev/null; }
+
+cmd_install() {
+  local mode=$1 c interactive= selected pre pw
+  require_system
+  [ -f "$ANSWERS" ] && load_answers "$ANSWERS"
+  [ -n "$CONFIG" ] && load_answers "$CONFIG"
+  [ -z "$YES" ] && tty_ok && interactive=1
+  : "${SF_PROFILE:=minimal}"
+  [[ " ${PROFILE_NAMES[*]} " == *" $SF_PROFILE "* ]] || die "unknown profile: $SF_PROFILE (${PROFILE_NAMES[*]})"
+
+  if [ -n "$interactive" ]; then
+    ui_init
+    ui_title "server-forge — answer each question, Enter keeps the value in brackets"
+    SF_PROFILE=$(ui_choose "Profile" "$SF_PROFILE" "${PROFILE_NAMES[@]}")
+    pre=${SF_COMPONENTS:-$(profile_components "$SF_PROFILE")}
+    SF_COMPONENTS=$(ui_choose_multi "Components" "$pre" "${ORDER[@]}")
+    [ "$(ordered "$SF_COMPONENTS")" = "$(profile_components "$SF_PROFILE")" ] && SF_COMPONENTS=
+  fi
+  selected=$(ordered "${SF_ONLY:-${SF_COMPONENTS:-$(profile_components "$SF_PROFILE")}}")
+  [ -n "$selected" ] || die "no component selected"
+
+  for c in $selected; do has_fn defaults "$c" && call defaults "$c"; done
+  if [ -n "$interactive" ]; then
+    for c in $selected; do has_fn ask "$c" && call ask "$c"; done
+    ui_title "Answers"
+    for c in $(answer_keys); do [ -n "${!c:-}" ] && ui_info "$c=${!c}"; done
+  fi
+  for c in $selected; do call validate "$c"; done
+
+  ui_title "Plan"
+  ui_info "Components: $selected"
+  for c in $selected; do call plan "$c" | sed "s/^/  $c: /" >&3; done
+  [ "$mode" = plan ] && return
+
+  if [ -n "$interactive" ]; then
+    ui_confirm "Apply this plan?" || { ui_info "Nothing changed."; return; }
+  elif [ -z "$YES" ]; then
+    die "no terminal to confirm the plan: run again with --yes"
+  fi
+
+  export SF_SECRET_NEW= SF_INTERACTIVE=$interactive
+  if [[ " $selected " == *" admin-user "* ]] && [ -z "$(secret_get ADMIN_PASSWORD)" ]; then
+    pw=${SF_TYPED_PASSWORD:-}
+    [ -n "$pw" ] || { pw=$(gen_password); SF_SECRET_NEW=generated; }
+    secret_set ADMIN_PASSWORD "$pw"
+    [ "$SF_SECRET_NEW" = generated ] || SF_SECRET_NEW=typed
+  fi
+  # shellcheck disable=SC2046
+  save_answers $(answer_keys)
+  apply_components "$selected"
+
+  ui_title "Done"
+  ui_info "Log: $LOG    Answers: $ANSWERS    Check any time: server-forge doctor"
+  [ "$SF_SECRET_NEW" = generated ] && ui_warn "Admin password (shown once, also in $SECRETS): $(secret_get ADMIN_PASSWORD)"
+  return 0
+}
+
+# apply_components "LIST": each in a subshell with errexit, output to the log.
+apply_components() {
+  local c rc start
+  touch "$LOG" && chmod 600 "$LOG"
+  ui_title "Apply"
+  for c in $1; do
+    printf '\n== %s %s\n' "$(date -u +%FT%TZ)" "$c" >>"$LOG"
+    start=$(wc -l <"$LOG")
+    set +e
+    (
+      set -eE
+      trap 'echo "server-forge: failed: $BASH_COMMAND" >&2' ERR
+      call apply "$c"
+    ) >>"$LOG" 2>&1
+    rc=$?
+    set -e
+    if [ "$rc" != 0 ]; then
+      ui_line FAIL "$c"
+      tail -n +"$((start + 1))" "$LOG" | grep -v '^update-alternatives' | tail -n 12 | sed 's/^/     | /' >&3
+      die "$c failed (full log: $LOG)"
+    fi
+    state_add "component $c"
+    ui_line OK "$c"
+  done
+}
+
+cmd_doctor() {
+  local c list
+  require_system
+  list=$(installed_components) || true
+  [ -n "$list" ] || die "no installation found ($STATE)"
+  [ -f "$ANSWERS" ] && load_answers "$ANSWERS"
+  for c in $list; do has_fn defaults "$c" && call defaults "$c"; done
+  for c in $list; do ui_title "$c"; call doctor "$c"; done
+  [ "$DOCTOR_FAILS" = 0 ] || die "$DOCTOR_FAILS check(s) failed"
+}
+
+cmd_update() {
+  local list
+  require_system
+  list=$(installed_components) || true
+  [ -n "$list" ] || die "no installation found ($STATE)"
+  git -C "$SF_ROOT" pull --ff-only >&3 2>&1 || die "git pull failed in $SF_ROOT: fix the clone, then run update again"
+  SF_ONLY=$(printf '%s ' $list | sed 's/ $//') exec "$SF_ROOT/bin/server-forge" install --yes
+}
+
+cmd_uninstall() {
+  local list c
+  require_system
+  list=$(installed_components) || true
+  [ -n "$list" ] || die "no installation found ($STATE)"
+  if [ -n "${1:-}" ]; then
+    [[ $PROTECTED == *" $1 "* ]] && die "$1 is protected: uninstall never reopens access (SSH, firewall, admin user)"
+    [[ " $list " == *" $1 "* ]] || die "$1 is not installed"
+    list=$1
+  fi
+  for c in $list; do
+    [[ $PROTECTED == *" $c "* ]] && continue
+    has_fn uninstall "$c" && call uninstall "$c"
+    state_del "component $c"; ui_line OK "removed $c"
+  done
+  ui_info "Left in place (protected: uninstall never reopens access):$(for c in $list; do [[ $PROTECTED == *" $c "* ]] && printf ' %s' "$c"; done)"
+}
+
+cmd_list() {
+  local c status inst
+  inst=" $({ installed_components 2>/dev/null || true; } | tr '\n' ' ') "
+  printf '%-12s %-14s %-30s %s\n' COMPONENT STATUS PROFILES DESCRIPTION
+  for c in "${ORDER[@]}"; do
+    status="not installed"; [[ $inst == *" $c "* ]] && status=installed
+    printf '%-12s %-14s %-30s %s\n' "$c" "$status" "$(meta "$c" PROFILES)" "$(meta "$c" DESCRIPTION)"
+  done
+}
+
+main() {
+  local cmd=${1:-help} arg=
+  [ $# -gt 0 ] && shift
+  CONFIG= YES=
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --config) [ $# -ge 2 ] || usage_error; CONFIG=$2; shift 2 ;;
+      --yes) YES=1; shift ;;
+      -*) usage_error ;;
+      *) [ -z "$arg" ] || usage_error; arg=$1; shift ;;
+    esac
+  done
+  case $cmd in
+    install | plan) [ -z "$arg" ] || usage_error; cmd_install "$cmd" ;;
+    doctor | update | list) [ -z "$arg$CONFIG$YES" ] || usage_error; "cmd_$cmd" ;;
+    uninstall) [ -z "$CONFIG$YES" ] || usage_error; cmd_uninstall "$arg" ;;
+    help | -h | --help) usage ;;
+    *) usage_error ;;
+  esac
+}
+
+main "$@"
