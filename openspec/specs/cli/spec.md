@@ -43,15 +43,19 @@ Define the bootstrap and the server-forge command: subcommands, answers file, pr
 - **THEN** the run exits ≠ 0 and the message names the line
 
 ### Requirement: Profiles and selection
-`SF_PROFILE` SHALL be one of `minimal`, `web`, `docker-host`, `db` (default `minimal`) and select the components whose `PROFILES` list it. `SF_COMPONENTS`, when set, SHALL replace the profile selection. An unknown profile or component SHALL exit ≠ 0 before changing anything. Components run in the fixed order `base admin-user ufw ssh`, whatever order they were given in.
+`SF_PROFILE` SHALL be one of `minimal`, `web`, `docker-host`, `db` (default `minimal`) and select the components whose `PROFILES` list it. `SF_COMPONENTS`, when set, SHALL replace the profile selection. An unknown profile or component SHALL exit ≠ 0 before changing anything. Components run in the fixed order `base admin-user ufw ssh crowdsec unattended-upgrades audit`, whatever order they were given in.
 
 #### Scenario: Profile minimal
 - **WHEN** `SF_PROFILE=minimal` and no `SF_COMPONENTS`
-- **THEN** the selection is `base admin-user ufw ssh`
+- **THEN** the selection is `base admin-user ufw ssh crowdsec unattended-upgrades audit`
 
 #### Scenario: Explicit components keep the fixed order
 - **WHEN** `SF_COMPONENTS="ssh base"`
 - **THEN** `base` runs before `ssh`
+
+#### Scenario: Protection runs after access
+- **WHEN** `SF_COMPONENTS="audit crowdsec ssh"`
+- **THEN** the run order is `ssh crowdsec audit`
 
 ### Requirement: Plan before apply
 `plan` SHALL print, per selected component, the changes it would make, and SHALL NOT change the system. `install` SHALL print the same plan and, on a terminal without `--yes`, ask for confirmation before applying; "no" exits 0 without changes. With `--yes` it SHALL apply without asking, and `--yes` without `--config` SHALL exit ≠ 0 when the answers needed by the selection are missing.
@@ -61,7 +65,7 @@ Define the bootstrap and the server-forge command: subcommands, answers file, pr
 - **THEN** `/var/lib/server-forge/state` and `/etc/ssh/sshd_config.d/00-server-forge.conf` do not exist afterwards
 
 ### Requirement: Idempotence
-A second `install` with the same answers SHALL finish with exit 0, change no file content, and add no duplicate firewall rule, `authorized_keys` line or state line.
+A second `install` with the same answers SHALL finish with exit 0, change no file content, and add no duplicate firewall rule, `authorized_keys` line or state line. Logs and audit reports are records of a run, not configuration, and MAY change.
 
 #### Scenario: Second run
 - **WHEN** `install --yes --config answers.env` runs twice
@@ -75,11 +79,15 @@ After applying a component, `install` SHALL record `component <name>` once in `/
 - **THEN** each of `base admin-user ufw ssh` is shown as installed
 
 ### Requirement: doctor
-`doctor` SHALL run the checks of every installed component, print one PASS or FAIL line per check, and exit ≠ 0 when any check fails or when there is no state.
+`doctor` SHALL run the checks of every installed component and print one line per check: `PASS`, `FAIL`, `SKIP` (check not possible here, e.g. in a container), `WARN` (needs attention, not broken) or `INFO` (a value to show). It SHALL exit ≠ 0 when any check prints `FAIL` or when there is no state; `SKIP`, `WARN` and `INFO` lines SHALL NOT change the exit code.
 
 #### Scenario: Drift detected
 - **WHEN** after a `minimal` install `PermitRootLogin yes` is put in a drop-in that sorts before ours and sshd is reloaded
 - **THEN** `doctor` prints a FAIL line for root login and exits ≠ 0
+
+#### Scenario: Warnings only
+- **WHEN** every check passes and `doctor` prints only WARN and INFO lines besides PASS
+- **THEN** `doctor` exits 0
 
 ### Requirement: update
 `update` SHALL run `git pull --ff-only` in `/opt/server-forge` and then apply, without questions and with the saved answers, only the components in the state. A failed pull SHALL exit ≠ 0 without applying anything.
@@ -94,3 +102,10 @@ After applying a component, `install` SHALL record `component <name>` once in `/
 #### Scenario: Uninstall the SSH hardening
 - **WHEN** `server-forge uninstall ssh` runs
 - **THEN** it exits ≠ 0, the drop-in is still there and root login stays disabled
+
+### Requirement: Failed uninstall is reported
+When a component's uninstall fails, `uninstall` SHALL print a FAIL line for it with the last lines of its output, SHALL exit ≠ 0 and SHALL keep the component in the state.
+
+#### Scenario: A file cannot be removed
+- **WHEN** `server-forge uninstall unattended-upgrades` cannot remove its drop-in
+- **THEN** it prints a FAIL line for `unattended-upgrades`, exits ≠ 0 and the component stays installed
