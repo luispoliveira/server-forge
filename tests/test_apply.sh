@@ -6,17 +6,17 @@ make_answers
 
 echo "validation stops before any change"
 for bad in 'SF_TIMEZONE=Mars/Olympus' 'SF_SSH_PORT=70000' 'SF_SSH_PORT=abc' 'SF_UFW_ALLOW="80/tcp http"' 'SF_ADMIN_PUBKEY="not a key"' 'SF_ADMIN_USER=root' 'SF_ADMIN_USER=Bad!'; do
-  { cat /root/answers.env; echo "$bad"; } > /tmp/bad.env
-  check_not "refused: $bad" "$SF" install --yes --config /tmp/bad.env
+  { cat /root/answers.env; echo "$bad"; } > /var/tmp/bad.env
+  check_not "refused: $bad" "$SF" install --yes --config /var/tmp/bad.env
 done
 check_not "no state after refused runs" test -e /var/lib/server-forge/state
 check_not "ufw not installed after refused runs" command -v ufw
 
 echo "install (through the bootstrap, so update can pull)"
-SERVER_FORGE_REPO=/src bash /src/tools/install.sh install --yes --config /root/answers.env >/tmp/run1 2>&1; rc=$?
+SERVER_FORGE_REPO=/src bash /src/tools/install.sh install --yes --config /root/answers.env >/var/tmp/run1 2>&1; rc=$?
 SF=/usr/local/sbin/server-forge
 check "install exits 0" test "$rc" = 0
-[ "$rc" = 0 ] || tail -30 /tmp/run1
+[ "$rc" = 0 ] || tail -30 /var/tmp/run1
 check "packages installed" dpkg -s jq chrony curl git
 check "hostname set" test "$(hostname)" = forge-test
 check "timezone set" test "$(timedatectl show -p Timezone --value)" = Europe/Lisbon
@@ -49,22 +49,22 @@ check "secrets has admin password" grep -Eq '^ADMIN_PASSWORD=[A-Za-z0-9]{24}$' /
 check_not "answers file has no password" grep -qi password /etc/server-forge/answers.env
 check "answers mode 0600" test "$(stat -c %a /etc/server-forge/answers.env)" = 600
 pw=$(sed -n 's/^ADMIN_PASSWORD=//p' /etc/server-forge/secrets)
-check "generated password printed once" test "$(grep -c "$pw" /tmp/run1)" = 1
+check "generated password printed once" test "$(grep -c "$pw" /var/tmp/run1)" = 1
 check "admin password works for sudo" su alice -c "printf '%s\n' '$pw' | sudo -S -k true"
 
 echo "list"
 for c in base admin-user ufw ssh; do check_out "$c listed installed" "^$c +installed" "$SF" list; done
 
 echo "idempotence"
-ufw status numbered > /tmp/ufw1; cp /home/alice/.ssh/authorized_keys /tmp/ak1; cp /var/lib/server-forge/state /tmp/state1; cp /etc/shadow /tmp/shadow1
-"$SF" install --yes --config /root/answers.env >/tmp/run2 2>&1
+ufw status numbered > /var/tmp/ufw1; cp /home/alice/.ssh/authorized_keys /var/tmp/ak1; cp /var/lib/server-forge/state /var/tmp/state1; cp /etc/shadow /var/tmp/shadow1
+"$SF" install --yes --config /root/answers.env >/var/tmp/run2 2>&1
 check "second run exits 0" test $? = 0
-check "ufw rules unchanged" bash -c 'ufw status numbered | diff -q - /tmp/ufw1'
-check "authorized_keys unchanged" diff -q /home/alice/.ssh/authorized_keys /tmp/ak1
-check "state unchanged" diff -q /var/lib/server-forge/state /tmp/state1
-check "password unchanged" diff -q /etc/shadow /tmp/shadow1
+check "ufw rules unchanged" bash -c 'ufw status numbered | diff -q - /var/tmp/ufw1'
+check "authorized_keys unchanged" diff -q /home/alice/.ssh/authorized_keys /var/tmp/ak1
+check "state unchanged" diff -q /var/lib/server-forge/state /var/tmp/state1
+check "password unchanged" diff -q /etc/shadow /var/tmp/shadow1
 check "secret kept" grep -q "^ADMIN_PASSWORD=$pw$" /etc/server-forge/secrets
-check_not "kept password not printed again" grep -q "$pw" /tmp/run2
+check_not "kept password not printed again" grep -q "$pw" /var/tmp/run2
 
 echo "doctor"
 check "doctor passes" "$SF" doctor
@@ -88,9 +88,9 @@ check "doctor passes after update" "$SF" doctor
 git -C /src -c user.name=t -c user.email=t@t commit -q --allow-empty -m bump
 mkdir -p /src/docs && echo upstream > /src/docs/blocker && git -C /src add docs/blocker && git -C /src -c user.name=t -c user.email=t@t commit -qm blocker
 mkdir -p /opt/server-forge/docs && echo local > /opt/server-forge/docs/blocker
-cp /var/lib/server-forge/state /tmp/state2
+cp /var/lib/server-forge/state /var/tmp/state2
 check_not "update fails when the pull is blocked" "$SF" update
-check "state unchanged after failed update" diff -q /var/lib/server-forge/state /tmp/state2
+check "state unchanged after failed update" diff -q /var/lib/server-forge/state /var/tmp/state2
 
 echo "uninstall never reopens access"
 for c in ssh ufw admin-user base; do check_not "uninstall $c refused" "$SF" uninstall "$c"; done

@@ -12,26 +12,26 @@ check_not "no drop-in written" test -e /etc/ssh/sshd_config.d/00-server-forge.co
 
 echo "keys copied from root"
 mkdir -p /root/.ssh && cp /root/testkey.pub /root/.ssh/authorized_keys
-{ cat /root/nokey.env; echo 'SF_COMPONENTS="base admin-user"'; } > /tmp/admin.env
-check "admin from root keys" "$SF" install --yes --config /tmp/admin.env
+{ cat /root/nokey.env; echo 'SF_COMPONENTS="base admin-user"'; } > /var/tmp/admin.env
+check "admin from root keys" "$SF" install --yes --config /var/tmp/admin.env
 check "root key copied" grep -qF "$(cat /root/testkey.pub)" /home/alice/.ssh/authorized_keys
 
 echo "firewall active without the new port"
-apt-get install -y -qq ufw >/dev/null; ufw allow 22/tcp >/dev/null; ufw --force enable >/dev/null
-{ cat /root/answers.env; echo 'SF_COMPONENTS="base admin-user ssh"'; } > /tmp/ssh.env
-check_out "ssh refused, names the port" '2222' "$SF" install --yes --config /tmp/ssh.env
+apt-get update -qq >/dev/null; apt-get install -y -qq ufw >/dev/null; ufw allow 22/tcp >/dev/null; ufw --force enable >/dev/null
+{ cat /root/answers.env; echo 'SF_COMPONENTS="base admin-user ssh"'; } > /var/tmp/ssh.env
+check_out "ssh refused, names the port" '2222' "$SF" install --yes --config /var/tmp/ssh.env
 check_not "no drop-in written" test -e /etc/ssh/sshd_config.d/00-server-forge.conf
 ufw --force disable >/dev/null
 
 echo "sshd -t failure"
 printf 'Bogus yes\n' > /etc/ssh/sshd_config.d/zz-broken.conf
-check_not "ssh fails on invalid config" "$SF" install --yes --config /tmp/ssh.env
+check_not "ssh fails on invalid config" "$SF" install --yes --config /var/tmp/ssh.env
 check_not "drop-in removed" test -e /etc/ssh/sshd_config.d/00-server-forge.conf
 rm /etc/ssh/sshd_config.d/zz-broken.conf
 
 echo "login check: no"
 # Enter keeps each default (profile, components, hostname, timezone, user, pubkey, port; the secret exists so no password), then y to the plan, n to the login check.
-out=$(printf '\n\n\n\n\n\n\ny\nn\n' | SF_UI=plain timeout 300 script -qec "$SF install --config /tmp/ssh.env" /dev/null 2>&1)
+out=$(printf '\n\n\n\n\n\n\ny\nn\n' | SF_UI=plain timeout 300 script -qec "$SF install --config /var/tmp/ssh.env" /dev/null 2>&1)
 grep -q 'ssh -p 2222 alice@' <<<"$out" && pass "login command shown" || fail "login command shown"
 check_not "drop-in rolled back" test -e /etc/ssh/sshd_config.d/00-server-forge.conf
 check "listening on 22 again" bash -c 'ss -tln | grep -q ":22 "'

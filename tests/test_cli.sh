@@ -12,42 +12,42 @@ check_not "extra argument fails" "$SF" list extra
 check_not "unknown option fails" "$SF" plan --frob
 
 echo "supported systems"
-printf 'ID=ubuntu\nVERSION_ID="22.04"\n' > /tmp/os-2204
-check_out "ubuntu 22.04 refused" '24\.04 .*26\.04|26\.04 .*24\.04' env SF_OS_RELEASE=/tmp/os-2204 "$SF" plan --yes --config /root/answers.env
-printf 'ID=debian\nVERSION_ID="13"\n' > /tmp/os-deb
-check_not "debian refused" env SF_OS_RELEASE=/tmp/os-deb "$SF" plan --yes --config /root/answers.env
+printf 'ID=ubuntu\nVERSION_ID="22.04"\n' > /var/tmp/os-2204
+check_out "ubuntu 22.04 refused" '24\.04 .*26\.04|26\.04 .*24\.04' env SF_OS_RELEASE=/var/tmp/os-2204 "$SF" plan --yes --config /root/answers.env
+printf 'ID=debian\nVERSION_ID="13"\n' > /var/tmp/os-deb
+check_not "debian refused" env SF_OS_RELEASE=/var/tmp/os-deb "$SF" plan --yes --config /root/answers.env
 id bob >/dev/null 2>&1 || useradd -m bob
-cp /root/answers.env /tmp/answers.env && chmod 644 /tmp/answers.env
-check_out "non-root refused" 'root' su bob -c "$SF install --yes --config /tmp/answers.env"
+cp /root/answers.env /var/tmp/answers.env && chmod 644 /var/tmp/answers.env
+check_out "non-root refused" 'root' su bob -c "$SF install --yes --config /var/tmp/answers.env"
 check "list works without root" su bob -c "$SF list"
 
 echo "answers parser"
-cat > /tmp/evil.env <<'ANS'
+cat > /var/tmp/evil.env <<'ANS'
 SF_PROFILE=minimal
-SF_HOSTNAME=$(touch /tmp/pwned)
+SF_HOSTNAME=$(touch /var/tmp/pwned)
 SF_ADMIN_USER=alice
 SF_ADMIN_PUBKEY='x'
 ANS
-"$SF" plan --yes --config /tmp/evil.env >/dev/null 2>&1
-check_not "command substitution not run" test -e /tmp/pwned
-printf 'SF_PROFILE=minimal\nthis is not a pair\n' > /tmp/bad.env
-check_out "malformed line named" 'line 2' "$SF" plan --yes --config /tmp/bad.env
-printf 'SF_PROFILE=minimal\nSF_ADMIN_PASSWORD=x\n' > /tmp/pw.env
-check_out "password key refused" 'line 2' "$SF" plan --yes --config /tmp/pw.env
-check_not "password key exits non-zero" "$SF" plan --yes --config /tmp/pw.env
-printf 'sf_lower=1\n' > /tmp/lower.env
-check_not "lowercase key refused" "$SF" plan --yes --config /tmp/lower.env
+"$SF" plan --yes --config /var/tmp/evil.env >/dev/null 2>&1
+check_not "command substitution not run" test -e /var/tmp/pwned
+printf 'SF_PROFILE=minimal\nthis is not a pair\n' > /var/tmp/bad.env
+check_out "malformed line named" 'line 2' "$SF" plan --yes --config /var/tmp/bad.env
+printf 'SF_PROFILE=minimal\nSF_ADMIN_PASSWORD=x\n' > /var/tmp/pw.env
+check_out "password key refused" 'line 2' "$SF" plan --yes --config /var/tmp/pw.env
+check_not "password key exits non-zero" "$SF" plan --yes --config /var/tmp/pw.env
+printf 'sf_lower=1\n' > /var/tmp/lower.env
+check_not "lowercase key refused" "$SF" plan --yes --config /var/tmp/lower.env
 
 echo "selection"
 check_out "minimal selects base admin-user ufw ssh" '^Components: base admin-user ufw ssh$' "$SF" plan --yes --config /root/answers.env
-{ cat /root/answers.env; echo 'SF_COMPONENTS="ssh base"'; } > /tmp/order.env
-check_out "explicit components keep fixed order" '^Components: base ssh$' "$SF" plan --yes --config /tmp/order.env
-{ cat /root/answers.env; echo 'SF_PROFILE=gaming'; } > /tmp/prof.env
-check_not "unknown profile refused" "$SF" plan --yes --config /tmp/prof.env
-{ cat /root/answers.env; echo 'SF_COMPONENTS="base nope"'; } > /tmp/comp.env
-check_not "unknown component refused" "$SF" plan --yes --config /tmp/comp.env
-grep -v SF_ADMIN_USER /root/answers.env > /tmp/missing.env
-check_out "missing required answer refused with --yes" 'SF_ADMIN_USER' "$SF" plan --yes --config /tmp/missing.env
+{ cat /root/answers.env; echo 'SF_COMPONENTS="ssh base"'; } > /var/tmp/order.env
+check_out "explicit components keep fixed order" '^Components: base ssh$' "$SF" plan --yes --config /var/tmp/order.env
+{ cat /root/answers.env; echo 'SF_PROFILE=gaming'; } > /var/tmp/prof.env
+check_not "unknown profile refused" "$SF" plan --yes --config /var/tmp/prof.env
+{ cat /root/answers.env; echo 'SF_COMPONENTS="base nope"'; } > /var/tmp/comp.env
+check_not "unknown component refused" "$SF" plan --yes --config /var/tmp/comp.env
+grep -v SF_ADMIN_USER /root/answers.env > /var/tmp/missing.env
+check_out "missing required answer refused with --yes" 'SF_ADMIN_USER' "$SF" plan --yes --config /var/tmp/missing.env
 
 echo "plan changes nothing"
 check "plan exits 0" "$SF" plan --yes --config /root/answers.env

@@ -11,13 +11,13 @@ ALL_DEFAULTS='\n\n\n\n\n\n\n\n\nn\n'
 echo "gum fallback"
 check_out "unreachable gum falls back to plain" 'plain prompts' pty "$ALL_DEFAULTS" "SF_GUM_URL=http://127.0.0.1:9/gum.tgz $SF install --config /root/answers.env"
 check_not "no gum cached after failed download" test -e /src/.cache/gum
-echo 'not gum' > /tmp/fake.tgz
-check_out "checksum mismatch falls back" 'plain prompts' pty "$ALL_DEFAULTS" "SF_GUM_URL=file:///tmp/fake.tgz $SF install --config /root/answers.env"
+echo 'not gum' > /var/tmp/fake.tgz
+check_out "checksum mismatch falls back" 'plain prompts' pty "$ALL_DEFAULTS" "SF_GUM_URL=file:///var/tmp/fake.tgz $SF install --config /root/answers.env"
 check_not "mismatched archive deleted" test -e /src/.cache/gum.tgz
 
 echo "gum download (network)"
-check_out "pinned gum downloads and verifies" '^gum$' bash -c 'SF_ROOT=/tmp/sfroot; mkdir -p "$SF_ROOT"; . /src/lib/common.sh; . /src/lib/ui.sh; exec 3>&1; ui_init; echo "$UI"'
-check "cached gum runs" /tmp/sfroot/.cache/gum --version
+check_out "pinned gum downloads and verifies" '^gum$' bash -c 'SF_ROOT=/var/tmp/sfroot; mkdir -p "$SF_ROOT"; . /src/lib/common.sh; . /src/lib/ui.sh; exec 3>&1; ui_init; echo "$UI"'
+check "cached gum runs" /var/tmp/sfroot/.cache/gum --version
 
 echo "plain wizard"
 mkdir -p /etc/server-forge && printf 'SF_SSH_PORT=2200\n' > /etc/server-forge/answers.env
