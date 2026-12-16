@@ -16,7 +16,7 @@ ui_warn() { printf '%s! %s%s\n' "$C_Y" "$*" "$C_0" >&3; }
 # ui_line PASS|FAIL|OK|SKIP TEXT
 ui_line() {
   local c=$C_G
-  case $1 in FAIL) c=$C_R ;; SKIP) c=$C_D ;; esac
+  case $1 in FAIL) c=$C_R ;; WARN) c=$C_Y ;; SKIP | INFO) c=$C_D ;; esac
   printf '%s%-4s%s %s\n' "$c" "$1" "$C_0" "$2" >&3
 }
 

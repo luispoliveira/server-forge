@@ -43,7 +43,8 @@ save_answers() {
     umask 077
     {
       echo "# server-forge answers ($(date -u +%Y-%m-%d)). Reuse with: server-forge install --config FILE"
-      for k in "$@"; do [ -n "${!k:-}" ] && printf '%s="%s"\n' "$k" "${!k}"; done
+      # "if", not "&&": an unset last key would make the whole group fail under set -e.
+      for k in "$@"; do if [ -n "${!k:-}" ]; then printf '%s="%s"\n' "$k" "${!k}"; fi; done
     } >"$ANSWERS.tmp"
   )
   mv "$ANSWERS.tmp" "$ANSWERS"
@@ -78,7 +79,38 @@ apt_get() {
   apt-get update -q -o Acquire::Retries=3 && DEBIAN_FRONTEND=noninteractive apt-get "${o[@]}" "$@"
 }
 
+# put_file PATH: stdin to PATH (0644), only when the content differs, so a second run changes nothing.
+put_file() {
+  local tmp
+  tmp=$(mktemp)
+  cat >"$tmp"
+  if cmp -s "$tmp" "$1"; then rm -f "$tmp"; else install -m 644 "$tmp" "$1"; rm -f "$tmp"; fi
+}
+
 valid_port() { [[ $1 =~ ^[0-9]{1,5}$ ]] && [ "$1" -ge 1 ] && [ "$1" -le 65535 ]; }
+
+# valid_ip_or_cidr ADDR[/PREFIX]: strict, because cscli drops an entry it dislikes and still exits 0.
+valid_ip_or_cidr() {
+  local a=$1 p= g n=0 oct='(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])'
+  if [[ $a == */* ]]; then
+    p=${a#*/} a=${a%%/*}
+    [[ $p =~ ^(0|[1-9][0-9]{0,2})$ ]] || return 1
+  fi
+  if [[ $a != *:* ]]; then
+    [ -z "$p" ] || [ "$p" -le 32 ] || return 1
+    [[ $a =~ ^$oct\.$oct\.$oct\.$oct$ ]]
+    return
+  fi
+  [ -z "$p" ] || [ "$p" -le 128 ] || return 1
+  [[ $a =~ ^[0-9A-Fa-f:]+$ && $a != *:::* && $a != *::*::* && $a != :[!:]* && $a != *[!:]: ]] || return 1
+  local IFS=:
+  for g in $a; do
+    [ -z "$g" ] && continue
+    [ "${#g}" -le 4 ] || return 1
+    n=$((n + 1))
+  done
+  if [[ $a == *::* ]]; then [ "$n" -le 7 ]; else [ "$n" -eq 8 ]; fi
+}
 
 # The port sshd uses now (first one), from its effective config.
 current_ssh_port() {
@@ -91,6 +123,11 @@ current_ssh_port() {
 
 # admin_home USER
 admin_home() { { getent passwd "$1" || true; } | cut -d: -f6; }
+
+# doctor_warn/doctor_info TEXT: a line to read, never a failure.
+doctor_warn() { ui_line WARN "$1"; }
+doctor_info() { ui_line INFO "$1"; }
+in_container() { systemd-detect-virt --container -q 2>/dev/null; }
 
 # doctor_check DESCRIPTION CMD...: one PASS/FAIL line; failures counted in DOCTOR_FAILS.
 DOCTOR_FAILS=0

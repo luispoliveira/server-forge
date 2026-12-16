@@ -9,7 +9,7 @@ SF_ROOT=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
 . "$SF_ROOT/lib/ui.sh"
 exec 3>&1
 
-ORDER=(base admin-user ufw ssh)        # run order; every component lives in components/<name>.sh
+ORDER=(base admin-user ufw ssh crowdsec unattended-upgrades audit) # run order; every component lives in components/<name>.sh
 PROTECTED=" base admin-user ufw ssh "  # uninstall never reopens access
 PROFILE_NAMES=(minimal web docker-host db)
 for c in "${ORDER[@]}"; do
@@ -120,27 +120,32 @@ cmd_install() {
   return 0
 }
 
-# apply_components "LIST": each in a subshell with errexit, output to the log.
-apply_components() {
-  local c rc start
+# run_logged apply|uninstall COMPONENT: in a subshell with errexit, output to the log; dies showing its tail.
+run_logged() {
+  local verb=$1 c=$2 rc start
   touch "$LOG" && chmod 600 "$LOG"
+  printf '\n== %s %s %s\n' "$(date -u +%FT%TZ)" "$verb" "$c" >>"$LOG"
+  start=$(wc -l <"$LOG")
+  set +e
+  (
+    set -eE
+    trap 'echo "server-forge: failed: $BASH_COMMAND" >&2' ERR
+    call "$verb" "$c"
+  ) >>"$LOG" 2>&1
+  rc=$?
+  set -e
+  if [ "$rc" != 0 ]; then
+    ui_line FAIL "$c"
+    tail -n +"$((start + 1))" "$LOG" | grep -v '^update-alternatives' | tail -n 12 | sed 's/^/     | /' >&3
+    die "$c: $verb failed (full log: $LOG)"
+  fi
+}
+
+apply_components() {
+  local c
   ui_title "Apply"
   for c in $1; do
-    printf '\n== %s %s\n' "$(date -u +%FT%TZ)" "$c" >>"$LOG"
-    start=$(wc -l <"$LOG")
-    set +e
-    (
-      set -eE
-      trap 'echo "server-forge: failed: $BASH_COMMAND" >&2' ERR
-      call apply "$c"
-    ) >>"$LOG" 2>&1
-    rc=$?
-    set -e
-    if [ "$rc" != 0 ]; then
-      ui_line FAIL "$c"
-      tail -n +"$((start + 1))" "$LOG" | grep -v '^update-alternatives' | tail -n 12 | sed 's/^/     | /' >&3
-      die "$c failed (full log: $LOG)"
-    fi
+    run_logged apply "$c"
     state_add "component $c"
     ui_line OK "$c"
   done
@@ -169,7 +174,7 @@ cmd_update() {
 cmd_uninstall() {
   local list c
   require_system
-  list=$(installed_components) || true
+  list=$(installed_components | tr '\n' ' ') || true # one line: "uninstall <name>" matches on " name "
   [ -n "$list" ] || die "no installation found ($STATE)"
   if [ -n "${1:-}" ]; then
     [[ $PROTECTED == *" $1 "* ]] && die "$1 is protected: uninstall never reopens access (SSH, firewall, admin user)"
@@ -178,7 +183,7 @@ cmd_uninstall() {
   fi
   for c in $list; do
     [[ $PROTECTED == *" $c "* ]] && continue
-    has_fn uninstall "$c" && call uninstall "$c"
+    if has_fn uninstall "$c"; then run_logged uninstall "$c"; fi
     state_del "component $c"; ui_line OK "removed $c"
   done
   ui_info "Left in place (protected: uninstall never reopens access):$(for c in $list; do [[ $PROTECTED == *" $c "* ]] && printf ' %s' "$c"; done)"

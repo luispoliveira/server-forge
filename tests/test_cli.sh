@@ -39,7 +39,9 @@ printf 'sf_lower=1\n' > /var/tmp/lower.env
 check_not "lowercase key refused" "$SF" plan --yes --config /var/tmp/lower.env
 
 echo "selection"
-check_out "minimal selects base admin-user ufw ssh" '^Components: base admin-user ufw ssh$' "$SF" plan --yes --config /root/answers.env
+check_out "minimal selects every component in order" '^Components: base admin-user ufw ssh crowdsec unattended-upgrades audit$' "$SF" plan --yes --config /root/answers.env
+{ cat /root/answers.env; echo 'SF_COMPONENTS="audit crowdsec ssh"'; } > /var/tmp/order2.env
+check_out "protection runs after access" '^Components: ssh crowdsec audit$' "$SF" plan --yes --config /var/tmp/order2.env
 { cat /root/answers.env; echo 'SF_COMPONENTS="ssh base"'; } > /var/tmp/order.env
 check_out "explicit components keep fixed order" '^Components: base ssh$' "$SF" plan --yes --config /var/tmp/order.env
 { cat /root/answers.env; echo 'SF_PROFILE=gaming'; } > /var/tmp/prof.env
@@ -54,6 +56,12 @@ check "plan exits 0" "$SF" plan --yes --config /root/answers.env
 check_not "no state after plan" test -e /var/lib/server-forge/state
 check_not "no ssh drop-in after plan" test -e /etc/ssh/sshd_config.d/00-server-forge.conf
 check_not "no answers saved after plan" test -e /etc/server-forge/answers.env
+
+echo "doctor WARN/INFO"
+doctor_lines() { bash -c '. /src/lib/common.sh; . /src/lib/ui.sh; exec 3>&1; doctor_warn "w"; doctor_info "i"; doctor_check "p" true; exit "$DOCTOR_FAILS"'; }
+check "WARN and INFO do not fail doctor" doctor_lines
+check_out "WARN line printed" 'WARN.*w' doctor_lines
+check_out "INFO line printed" 'INFO.*i' doctor_lines
 
 echo "commands without state"
 check_out "list shows not installed" '^base +not installed' "$SF" list

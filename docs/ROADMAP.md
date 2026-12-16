@@ -60,15 +60,15 @@ tick its items here and add `_(change <name>)_`.
 
 ## Phase 2 — complete `minimal`
 
-- [ ] `crowdsec`: CrowdSec + collections linux/sshd (+ nginx when installed), nftables bouncer.
-- [ ] `unattended-upgrades`: security origins, automatic reboot at a chosen time, no email.
-- [ ] `audit`: auditd + lynis; `doctor` shows the last hardening index.
+- [x] `crowdsec`: CrowdSec from its official repo (pinned key; `noble` suite also on 26.04) + linux/sshd, nftables bouncer, allowlist; the nginx collection moved to the `nginx` component _(change `minimal-protection`)_
+- [x] `unattended-upgrades`: security origins, automatic reboot at a chosen time, no email _(change `minimal-protection`)_
+- [x] `audit`: auditd (small rule set) + monthly lynis; `doctor` shows the last hardening index _(change `minimal-protection`)_
 
 ## Phase 3 — `docker-host` and `web` foundations
 
 - [ ] `server-shell`: runs server-shell's `install.sh` for the admin user (profile `server`).
 - [ ] `docker`: official repo, Compose v2, `daemon.json` with `"ip": "127.0.0.1"`, admin in group `docker`.
-- [ ] `nginx`: distro nginx + certbot, hardened defaults (`server_tokens off`, security headers, rate-limit zones), UFW 80/443.
+- [ ] `nginx`: distro nginx + certbot, hardened defaults (`server_tokens off`, security headers, rate-limit zones), UFW 80/443; installs CrowdSec's nginx collection when `crowdsec` is present.
 - [ ] `zabbix-agent`: agent 2, 7.0 or 8.0 repo, `Server`/`ServerActive`/`Hostname` from the wizard, UFW 10050 from the server IP only.
 
 ## Phase 4 — `web` and `db`

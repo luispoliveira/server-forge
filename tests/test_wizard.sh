@@ -5,8 +5,9 @@
 make_answers
 # Runs CMD in a pty fed by INPUT. script never sends EOF to the pty, so a missing answer would hang: timeout guards it.
 pty() { printf '%b' "$1" | timeout 120 script -qec "$2" /dev/null 2>&1; }
-# Full plain-wizard answers: profile, components, hostname, timezone, user, pubkey, password, extra ports, ssh port, then NO to the plan.
-ALL_DEFAULTS='\n\n\n\n\n\n\n\n\nn\n'
+# Full plain-wizard answers: profile, components, hostname, timezone, user, pubkey, password, extra ports, ssh port,
+# crowdsec allowlist, reboot yes/no, reboot time, then NO to the plan.
+ALL_DEFAULTS='\n\n\n\n\n\n\n\n\n\n\n\nn\n'
 
 echo "gum fallback"
 check_out "unreachable gum falls back to plain" 'plain prompts' pty "$ALL_DEFAULTS" "SF_GUM_URL=http://127.0.0.1:9/gum.tgz $SF install --config /root/answers.env"
@@ -21,11 +22,21 @@ check "cached gum runs" /var/tmp/sfroot/.cache/gum --version
 
 echo "plain wizard"
 mkdir -p /etc/server-forge && printf 'SF_SSH_PORT=2200\n' > /etc/server-forge/answers.env
-# Answers: profile (default), components (default), hostname, timezone (default), admin user, pubkey, password (empty → generated), ssh port (default), ufw extra (none), confirm plan: n
-out=$(pty "\n\nwiz-host\n\nbob\n$(cat /root/testkey.pub)\n\n\n\nn\n" "SF_UI=plain $SF install")
+# Answers: profile, components (defaults), hostname, timezone (default), admin user, pubkey, password (empty → generated),
+# ufw extra (none), ssh port (default), allowlist, reboot and time (defaults), confirm plan: n
+out=$(pty "\n\nwiz-host\n\nbob\n$(cat /root/testkey.pub)\n\n\n\n203.0.113.5\n\n\nn\n" "SF_UI=plain $SF install")
 grep -q '2200' <<<"$out" && pass "ssh port defaults to saved answer" || fail "ssh port defaults to saved answer"
 grep -q 'SF_HOSTNAME=wiz-host' <<<"$out" && pass "summary shows typed answer" || fail "summary shows typed answer"
-grep -Eq '^Components: base admin-user ufw ssh' <<<"$out" && pass "plan shown after wizard" || fail "plan shown after wizard"
+grep -Eq '^Components: base admin-user ufw ssh crowdsec unattended-upgrades audit' <<<"$out" && pass "plan shown after wizard" || fail "plan shown after wizard"
+grep -q 'SF_CROWDSEC_ALLOWLIST=203.0.113.5' <<<"$out" && pass "summary shows the allowlist" || fail "summary shows the allowlist"
+grep -q 'SF_UPGRADES_REBOOT_TIME=04:00' <<<"$out" && pass "summary shows the default reboot time" || fail "summary shows the default reboot time"
+# With reboot "no" the time is not asked: the next line answers the plan confirmation.
+out=$(pty "\n\nwiz-host\n\nbob\n$(cat /root/testkey.pub)\n\n\n\n\nno\nn\n" "SF_UI=plain $SF install")
+grep -q 'Nothing changed' <<<"$out" && pass "reboot no skips the time question" || fail "reboot no skips the time question"
+# "none" clears a saved allowlist (an empty answer keeps it).
+printf 'SF_SSH_PORT=2200\nSF_CROWDSEC_ALLOWLIST="198.51.100.9"\n' > /etc/server-forge/answers.env
+out=$(pty "\n\nwiz-host\n\nbob\n$(cat /root/testkey.pub)\n\n\n\nnone\n\n\nn\n" "SF_UI=plain $SF install")
+grep -q 'never ban: (nothing listed)' <<<"$out" && pass "none clears the allowlist" || fail "none clears the allowlist"
 check_not "declined plan writes no state" test -e /var/lib/server-forge/state
 
 done_tests

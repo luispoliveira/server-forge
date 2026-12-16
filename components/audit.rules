@@ -1,0 +1,16 @@
+# Managed by server-forge. List loaded rules: auditctl -l. Search events: ausearch -k sf-sshd
+-w /etc/passwd -p wa -k sf-identity
+-w /etc/group -p wa -k sf-identity
+-w /etc/shadow -p wa -k sf-identity
+-w /etc/gshadow -p wa -k sf-identity
+-w /etc/sudoers -p wa -k sf-sudoers
+-w /etc/sudoers.d/ -p wa -k sf-sudoers
+-w /etc/ssh/sshd_config -p wa -k sf-sshd
+-w /etc/ssh/sshd_config.d/ -p wa -k sf-sshd
+-w /etc/server-forge/ -p wa -k sf-server-forge
+-w /var/log/wtmp -p wa -k sf-logins
+-w /var/log/btmp -p wa -k sf-logins
+-w /var/log/lastlog -p wa -k sf-logins
+-a always,exit -F arch=b64 -S adjtimex,settimeofday,clock_settime -k sf-time
+# Keep last: a kernel without 32-bit support refuses it, after everything above has loaded.
+-a always,exit -F arch=b32 -S adjtimex,settimeofday,clock_settime -k sf-time
