@@ -35,6 +35,8 @@ password kept off the server.
 - **Needs server-shell:** validation fails when `server-shell` is neither installed nor selected. `node` is skipped,
   with a reason, exactly when `server-shell` is not installed and is skipped in this run (no terminal); otherwise it
   runs after server-shell (later in the run order). Once server-shell is installed, `node` works headless.
+- **PM2 upgrade:** when `mise install` lands another PM2 version, apply runs `pm2 save` and restarts the unit, as
+  `pm2 update` does, so the daemon is not left on the old PM2 ("In-memory PM2 is out-of-date") and no running app is lost.
 - **Uninstall** stops and removes the unit (stopping runs `pm2 kill`, so the apps stop) and the conf.d file. PM2 stays
   in mise's install directory until the owner runs `mise prune`; the README says so.
 - **Doctor:** the unit is enabled and active, and `pm2 ping` as the admin answers.
@@ -55,6 +57,7 @@ password kept off the server.
 - **First connection.** On a terminal, apply shows the public key and waits for Enter while the owner adds it to the
   box, then initialises the repository if it does not exist. Without a terminal, or when the connection fails, apply
   does not fail: it warns and the first timer run initialises the repository (`restic cat config || restic init`).
+  Headless, apply still tries once (`BatchMode`, so it never waits): on a reinstall the key is already on the box.
 - **Backup script** installed as `/usr/local/sbin/server-forge-backup` (root, 0700), reading the password from the
   secrets file through `--password-command`, so the secret is never in a unit file or the environment of other
   processes. It: dumps PostgreSQL when the `postgresql` service exists (`pg_dumpall` as `postgres` to

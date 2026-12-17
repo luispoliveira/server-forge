@@ -25,12 +25,16 @@ keeps working after mise moves Node or PM2 to a newer version.
 - **WHEN** a newer Node patch is installed with mise and the old one is removed
 - **THEN** restarting the unit succeeds
 
+#### Scenario: PM2 upgraded
+- **WHEN** `install` (or `update`) installs another PM2 version while apps run, saved or not
+- **THEN** the running apps are saved and the unit is restarted, so the daemon runs the new PM2 with the same apps
+
 ### Requirement: Needs server-shell
 Validation SHALL fail when `server-shell` is neither installed nor selected. When server-shell is not installed and is
 skipped in this run, `node` SHALL be skipped with a reason and SHALL NOT be recorded in the state.
 
 #### Scenario: Headless first install
-- **WHEN** `install --yes --config answers.env` runs with the `web` profile on a fresh server
+- **WHEN** `install --yes --config answers.env` selects `server-shell` and `node` on a fresh server
 - **THEN** it exits 0, prints `SKIP node` with the reason, and the state has no `component node`
 
 #### Scenario: Headless after server-shell
