@@ -43,7 +43,7 @@ Define the bootstrap and the server-forge command: subcommands, answers file, pr
 - **THEN** the run exits ≠ 0 and the message names the line
 
 ### Requirement: Profiles and selection
-`SF_PROFILE` SHALL be one of `minimal`, `web`, `docker-host`, `db` (default `minimal`) and select the components whose `PROFILES` list it. `SF_COMPONENTS`, when set, SHALL replace the profile selection. An unknown profile or component SHALL exit ≠ 0 before changing anything. Components run in the fixed order `base admin-user ufw ssh crowdsec unattended-upgrades audit docker nginx postgresql redis zabbix-agent server-shell node backups`, whatever order they were given in.
+`SF_PROFILE` SHALL be one of `minimal`, `web`, `docker-host`, `db` (default `minimal`) and select the components whose `PROFILES` list it. `SF_COMPONENTS`, when set, SHALL replace the profile selection. An unknown profile or component SHALL exit ≠ 0 before changing anything. Components run in the fixed order `base admin-user ufw ssh tailscale crowdsec unattended-upgrades audit docker nginx postgresql redis zabbix-agent server-shell node backups`, whatever order they were given in.
 
 #### Scenario: Profile minimal
 - **WHEN** `SF_PROFILE=minimal` and no `SF_COMPONENTS`
@@ -56,6 +56,10 @@ Define the bootstrap and the server-forge command: subcommands, answers file, pr
 #### Scenario: Protection runs after access
 - **WHEN** `SF_COMPONENTS="audit crowdsec ssh"`
 - **THEN** the run order is `ssh crowdsec audit`
+
+#### Scenario: Tailnet right after SSH
+- **WHEN** `SF_COMPONENTS="crowdsec tailscale ssh ufw"`
+- **THEN** the run order is `ufw ssh tailscale crowdsec`
 
 #### Scenario: Profile docker-host
 - **WHEN** `SF_PROFILE=docker-host` and no `SF_COMPONENTS`
