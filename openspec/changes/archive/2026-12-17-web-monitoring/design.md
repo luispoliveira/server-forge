@@ -30,11 +30,17 @@ See proposal.md - Why. Apply after `docker-host`. Checked on 2026-12-16:
 - **Remove, not purge,** nginx on uninstall, so sites in `/etc/nginx` and `/etc/letsencrypt` stay.
 - **Zabbix repository** written by server-forge with a pinned key (compute the sha256 during implementation), not
   the `zabbix-release` package. Only `zabbix-agent2` is installed.
+- **7.0 on arm64** comes from `zabbix/7.0/ubuntu-arm64`: the 7.0 `ubuntu` tree has no arm64 (8.0 has every
+  architecture in `stable/ubuntu`).
+- **apt pin** `/etc/apt/preferences.d/zabbix`: `zabbix-agent2` at 990 from `repo.zabbix.com` and -1 from Ubuntu, so
+  universe's agent is never installed in its place (it was, on 26.04 arm64, before the pin).
 - **Config:** set `Server`, `ServerActive`, `Hostname` and the TLS keys in `zabbix_agent2.conf`. A drop-in would
   repeat keys the main file sets; whether agent 2 accepts that is unverified.
 - **`SF_ZABBIX_SERVER` is one IP** (no CIDR, no name): the firewall needs an address and `ServerActive` rejects CIDR.
 - **PSK optional, off** (owner). Identity `PSK-<SF_ZABBIX_HOSTNAME>`, 64 hex chars, kept as `ZABBIX_PSK` in the
-  secrets file; identity and key shown once, to paste into the Zabbix server.
+  secrets file; identity and key shown once, to paste into the Zabbix server. Turning PSK off keeps the key (turning
+  it on again reuses it); `uninstall zabbix-agent` deletes it, so a reinstall shows a new one.
+- **Doctor checks UFW only when UFW is installed**, as rules are only added then.
 - **No downgrade:** 8.0 installed and 7.0 answered stops in validation.
 
 ## Risks / Trade-offs
@@ -42,5 +48,6 @@ See proposal.md - Why. Apply after `docker-host`. Checked on 2026-12-16:
 - PSK off by default → metrics in clear text; the plan says so.
 - HSTS `includeSubDomains; preload` from the guide affects every subdomain of a site that includes the snippet →
   stated in the README.
-- CrowdSec added after nginx may detect the logs itself and read them twice → check with `cscli` in the tests.
+- CrowdSec added after nginx may detect the logs itself and read them twice → check with `cscli` in the tests
+  (3 requests must make CrowdSec read 3 lines).
 - An agent newer than the Zabbix server does not work → the wizard question says so.
