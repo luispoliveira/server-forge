@@ -68,8 +68,8 @@ tick its items here and add `_(change <name>)_`.
 
 - [x] `server-shell`: runs server-shell's `install.sh` for the admin user (profile `server`), only on a terminal (sudo password); skipped with `--yes` _(change `docker-host`)_
 - [x] `docker`: official repo, Compose v2, `daemon.json` with `"ip": "127.0.0.1"` and `default-network-opts`, admin in group `docker` _(change `docker-host`)_
-- [ ] `nginx`: distro nginx + certbot, hardened defaults (`server_tokens off`, security headers, rate-limit zones), UFW 80/443; installs CrowdSec's nginx collection when `crowdsec` is present.
-- [ ] `zabbix-agent`: agent 2, 7.0 or 8.0 repo, `Server`/`ServerActive`/`Hostname` from the wizard, optional PSK, UFW 10050 from the server IP only.
+- [x] `nginx`: distro nginx + certbot, hardened defaults (`server_tokens off`, TLSv1.2/1.3, security headers as a snippet sites include, rate-limit zones, 444 for unknown hosts), UFW 80/443; CrowdSec's nginx collection and log acquisition when `crowdsec` is present _(change `web-monitoring`)_
+- [x] `zabbix-agent`: agent 2, 7.0 or 8.0 repo (pinned key; 7.0 arm64 from `ubuntu-arm64`), `Server`/`ServerActive`/`Hostname` from the wizard, optional PSK, UFW 10050 from the server IP only _(change `web-monitoring`)_
 
 ## Phase 4 — `web` and `db`
 

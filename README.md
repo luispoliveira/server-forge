@@ -77,6 +77,10 @@ here: they are generated (or typed in the wizard) and kept in `/etc/server-forge
 | `SF_CROWDSEC_ALLOWLIST` | — | IPs/CIDRs CrowdSec must never ban, e.g. `203.0.113.7 198.51.100.0/24`; removing an entry removes it from the allowlist (in the wizard, `none` clears it) |
 | `SF_UPGRADES_REBOOT` | `yes` | `yes`/`no`: reboot automatically when a security update needs it |
 | `SF_UPGRADES_REBOOT_TIME` | `04:00` | time of that reboot (`HH:MM`, server timezone) |
+| `SF_ZABBIX_SERVER` | — (required by `zabbix-agent`) | the Zabbix server's IP address: one IPv4 or IPv6, no range or name |
+| `SF_ZABBIX_VERSION` | `7.0` | agent version, `7.0` or `8.0`; not newer than the Zabbix server. No downgrade: `uninstall zabbix-agent` first |
+| `SF_ZABBIX_HOSTNAME` | `SF_HOSTNAME` (or the current hostname) | the host's name in Zabbix (`Hostname`) |
+| `SF_ZABBIX_PSK` | `no` | `yes`/`no`: encrypt agent traffic with a pre-shared key |
 
 ## Commands
 
@@ -101,13 +105,15 @@ server-forge list                              components, profiles, what is ins
 | `unattended-upgrades` | security updates only (release and ESM security origins), optional automatic reboot; its own apt drop-in, no mail |
 | `audit` | auditd with a small rule set (identity files, sudoers, SSH config, server-forge, logins, time; keys `sf-*`); lynis at the end of the install and monthly |
 | `docker` | adds Docker's apt repository (key checked by sha256), installs Docker Engine, Compose v2 and buildx, writes `/etc/docker/daemon.json` (ports on 127.0.0.1, `local` log driver), adds the admin to group `docker` |
+| `nginx` | installs the distro's nginx, certbot and its nginx plugin (no certificate is requested); `server_tokens off`, TLSv1.2/1.3 only (commented out in `nginx.conf`, set in `conf.d/server-forge.conf`), rate-limit zones `general` (10r/s) and `api` (30r/s); the default site closes requests for unknown hosts (444); UFW 80/tcp and 443/tcp; with CrowdSec, the `nginx` collection and nginx's logs in its acquisition |
+| `zabbix-agent` | adds Zabbix's apt repository (key checked by sha256) and installs Zabbix agent 2 `SF_ZABBIX_VERSION`; sets `Server`, `ServerActive`, `Hostname` (and the TLS keys) in `zabbix_agent2.conf`; UFW 10050/tcp from `SF_ZABBIX_SERVER` only. In no profile: pick it in the wizard or `SF_COMPONENTS` |
 | `server-shell` | runs server-shell's `install.sh` as the admin (`--profile server`; it may ask its own questions); `server-forge update` runs `server-shell update`, a second `install` leaves it alone. Only on a terminal |
 
 | Profile | Components |
 |---|---|
 | `minimal` | `base admin-user ufw ssh crowdsec unattended-upgrades audit` |
-| `web` | minimal + `server-shell` |
-| `docker-host` | minimal + `docker server-shell` |
+| `web` | minimal + `nginx server-shell` |
+| `docker-host` | minimal + `docker nginx server-shell` |
 | `db` | minimal + `server-shell` |
 
 Components always run in the order of the table above. `doctor` also prints `SKIP` (not possible here, e.g. auditd in a container), `WARN`
@@ -123,15 +129,29 @@ can get root without a password. The install stops before any change when `/etc/
 settings or when the distro's Docker packages (`docker.io`, `docker-compose-v2`, `containerd`, `runc`, …) are installed:
 move the file away or `apt-get purge` them first (`/var/lib/docker` is kept).
 
-More components (NGINX + certbot,
-Zabbix agent 2, PostgreSQL, Redis, Node via mise + PM2, restic backups, Tailscale) are on the
+**Security headers.** nginx's `add_header` at `http` level is dropped in any `server`/`location` that has its own
+`add_header`, so the headers are a snippet: add `include snippets/server-forge-headers.conf;` to each `server` block
+(and to each `location` with its own `add_header`). It sends `X-Frame-Options: SAMEORIGIN`, `X-Content-Type-Options`,
+`Referrer-Policy`, `Permissions-Policy` and `Strict-Transport-Security` with `includeSubDomains; preload`: every
+subdomain of that site must then be on HTTPS too. Certificates: `certbot --nginx -d example.com` once a site exists.
+
+**Zabbix PSK.** With `SF_ZABBIX_PSK=yes`, the install that generates the key prints its identity
+(`PSK-<SF_ZABBIX_HOSTNAME>`) and the key once; the key stays in `/etc/server-forge/secrets` as `ZABBIX_PSK` (kept when PSK is turned off, deleted by
+`uninstall zabbix-agent`). In
+Zabbix, on the host: *Encryption* → *Connections to host* PSK, *Connections from host* PSK only, then the same
+identity and key. With `no`, agent traffic is not encrypted. Register the host in Zabbix yourself, with the same
+host name.
+
+More components (PostgreSQL, Redis, Node via mise + PM2, restic backups, Tailscale) are on the
 [roadmap](docs/ROADMAP.md).
 
 `uninstall` never removes `base`, `admin-user`, `ufw` or `ssh`: undoing them would reopen the server.
 `uninstall crowdsec` purges CrowdSec and its repository (UFW stays as it is); `unattended-upgrades` removes only
 server-forge's drop-in (Ubuntu's default security updates continue); `audit` removes auditd and lynis but keeps logs
 and reports; `docker` purges the packages and removes its repository and `daemon.json` but keeps `/var/lib/docker` (images,
-volumes); `server-shell` runs `server-shell uninstall` as the admin (dotfiles back, system packages stay).
+volumes); `nginx` removes (not purges) the packages and server-forge's nginx files, keeping your sites and
+`/etc/letsencrypt`, and closes 80/443 unless they are in `SF_UFW_ALLOW`; `zabbix-agent` purges the agent and removes
+its repository, key, PSK (file and secret) and firewall rule; `server-shell` runs `server-shell uninstall` as the admin (dotfiles back, system packages stay).
 
 ## What it writes
 
@@ -143,6 +163,12 @@ volumes); `server-shell` runs `server-shell uninstall` as the admin (dotfiles ba
   and the nftables tables `crowdsec`/`crowdsec6` (next to UFW's)
 - `/etc/apt/apt.conf.d/52server-forge-upgrades`
 - `/etc/apt/sources.list.d/docker.sources`, `/etc/apt/keyrings/docker.asc`, `/etc/docker/daemon.json`
+- `/etc/nginx/conf.d/server-forge.conf`, `/etc/nginx/snippets/server-forge-headers.conf`,
+  `/etc/nginx/sites-available/server-forge-default` (enabled in place of `default`), the `server_tokens`/`ssl_protocols`
+  lines of `nginx.conf` commented out, `/etc/crowdsec/acquis.d/server-forge-nginx.yaml` (unless CrowdSec already reads
+  nginx's logs)
+- `/etc/apt/sources.list.d/zabbix.sources`, `/etc/apt/preferences.d/zabbix`, `/etc/apt/keyrings/zabbix.gpg`,
+  `/etc/zabbix/zabbix_agent2.conf` (keys at its end, after `# server-forge`), `/etc/zabbix/server-forge.psk`
 - `/etc/audit/rules.d/50-server-forge.rules`, `server-forge-lynis.service` and `.timer` (the distro's daily
   `lynis.timer` is disabled)
 - the system changes listed per component above

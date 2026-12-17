@@ -65,6 +65,11 @@ secret_set() {
   mv "$SECRETS.tmp" "$SECRETS"
   chmod 600 "$SECRETS"
 }
+secret_del() {
+  [ -f "$SECRETS" ] || return 0
+  ( umask 077; { grep -v "^$1=" "$SECRETS" || true; } >"$SECRETS.tmp" )
+  mv "$SECRETS.tmp" "$SECRETS"
+}
 gen_password() {
   local raw
   raw=$(head -c 512 /dev/urandom | LC_ALL=C tr -dc 'A-Za-z0-9')

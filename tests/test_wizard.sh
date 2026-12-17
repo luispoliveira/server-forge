@@ -37,6 +37,12 @@ grep -q 'Nothing changed' <<<"$out" && pass "reboot no skips the time question" 
 printf 'SF_SSH_PORT=2200\nSF_CROWDSEC_ALLOWLIST="198.51.100.9"\n' > /etc/server-forge/answers.env
 out=$(pty "\n\nwiz-host\n\nbob\n$(cat /root/testkey.pub)\n\n\n\nnone\n\n\nn\n" "SF_UI=plain $SF install")
 grep -q 'never ban: (nothing listed)' <<<"$out" && pass "none clears the allowlist" || fail "none clears the allowlist"
+# zabbix-agent picked by hand: server, version (with the warning), hostname, PSK; then n to the plan.
+out=$(pty "\nzabbix-agent\n192.0.2.10\n8.0\n\n\nn\n" "SF_UI=plain $SF install")
+grep -q 'not newer than the Zabbix server' <<<"$out" && pass "version question warns about the server" || fail "version question warns about the server"
+grep -q 'SF_ZABBIX_SERVER=192.0.2.10' <<<"$out" && pass "summary shows the Zabbix server" || fail "summary shows the Zabbix server"
+grep -q 'SF_ZABBIX_VERSION=8.0' <<<"$out" && pass "summary shows the chosen version" || fail "summary shows the chosen version"
+grep -q 'not encrypted' <<<"$out" && pass "plan says PSK off is not encrypted" || fail "plan says PSK off is not encrypted"
 check_not "declined plan writes no state" test -e /var/lib/server-forge/state
 
 done_tests
