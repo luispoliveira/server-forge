@@ -73,8 +73,8 @@ tick its items here and add `_(change <name>)_`.
 
 ## Phase 4 — `web` and `db`
 
-- [ ] `postgresql`: distro PostgreSQL (16 on 24.04, 18 on 26.04), localhost only, generated passwords, basic tuning from RAM.
-- [ ] `redis`: distro Redis, localhost, `requirepass` generated, maxmemory policy.
+- [x] `postgresql`: distro PostgreSQL (16 on 24.04, 18 on 26.04), localhost only, memory from RAM in `conf.d`, optional app database + role (`SF_POSTGRES_DB`) with a generated password _(change `databases`)_
+- [x] `redis`: distro Redis, localhost, `requirepass` generated, `maxmemory` 1/10 of RAM with `allkeys-lru` _(change `databases`)_
 - [ ] `node`: Node 26 via mise (needs `server-shell`) + PM2 with `pm2 startup` for the admin user.
 - [ ] `backups`: restic to SFTP, systemd timer, `pg_dump` hook, retention, `doctor` checks the last snapshot age.
 

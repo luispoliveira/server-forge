@@ -9,7 +9,7 @@ SF_ROOT=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
 . "$SF_ROOT/lib/ui.sh"
 exec 3>&1
 
-ORDER=(base admin-user ufw ssh crowdsec unattended-upgrades audit docker nginx zabbix-agent server-shell) # run order; every component lives in components/<name>.sh
+ORDER=(base admin-user ufw ssh crowdsec unattended-upgrades audit docker nginx postgresql redis zabbix-agent server-shell) # run order; every component lives in components/<name>.sh
 # server-shell is last: a wrong sudo password there blocks nothing else.
 PROTECTED=" base admin-user ufw ssh "  # uninstall never reopens access
 PROFILE_NAMES=(minimal web docker-host db)

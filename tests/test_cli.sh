@@ -48,6 +48,9 @@ check_out "explicit components keep fixed order" '^Components: base ssh$' "$SF" 
 check_out "docker-host adds docker, nginx and server-shell last" '^Components: base admin-user ufw ssh crowdsec unattended-upgrades audit docker nginx server-shell$' "$SF" plan --yes --config /var/tmp/dh.env
 { cat /root/answers.env; echo 'SF_PROFILE=web'; } > /var/tmp/web.env
 check_out "web adds nginx and server-shell" '^Components: base admin-user ufw ssh crowdsec unattended-upgrades audit nginx server-shell$' "$SF" plan --yes --config /var/tmp/web.env
+{ cat /root/answers.env; echo 'SF_PROFILE=db'; } > /var/tmp/db.env
+check_out "db adds postgresql, redis and server-shell" '^Components: base admin-user ufw ssh crowdsec unattended-upgrades audit postgresql redis server-shell$' "$SF" plan --yes --config /var/tmp/db.env
+check_out "list shows postgresql in db" '^postgresql +not installed +db +PostgreSQL' "$SF" list
 { cat /root/answers.env; echo 'SF_COMPONENTS="server-shell zabbix-agent nginx docker admin-user"'; echo SF_ZABBIX_SERVER=192.0.2.10; } > /var/tmp/order3.env
 check_out "zabbix-agent runs after nginx, before server-shell" '^Components: admin-user docker nginx zabbix-agent server-shell$' "$SF" plan --yes --config /var/tmp/order3.env
 check_out "zabbix-agent is in no profile" '^zabbix-agent +not installed +Zabbix' "$SF" list

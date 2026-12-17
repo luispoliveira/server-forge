@@ -81,6 +81,7 @@ here: they are generated (or typed in the wizard) and kept in `/etc/server-forge
 | `SF_ZABBIX_VERSION` | `7.0` | agent version, `7.0` or `8.0`; not newer than the Zabbix server. No downgrade: `uninstall zabbix-agent` first |
 | `SF_ZABBIX_HOSTNAME` | `SF_HOSTNAME` (or the current hostname) | the host's name in Zabbix (`Hostname`) |
 | `SF_ZABBIX_PSK` | `no` | `yes`/`no`: encrypt agent traffic with a pre-shared key |
+| `SF_POSTGRES_DB` | — | application database and role (lower-case letters, digits, `_`); empty: none |
 
 ## Commands
 
@@ -106,6 +107,8 @@ server-forge list                              components, profiles, what is ins
 | `audit` | auditd with a small rule set (identity files, sudoers, SSH config, server-forge, logins, time; keys `sf-*`); lynis at the end of the install and monthly |
 | `docker` | adds Docker's apt repository (key checked by sha256), installs Docker Engine, Compose v2 and buildx, writes `/etc/docker/daemon.json` (ports on 127.0.0.1, `local` log driver), adds the admin to group `docker` |
 | `nginx` | installs the distro's nginx, certbot and its nginx plugin (no certificate is requested); `server_tokens off`, TLSv1.2/1.3 only (commented out in `nginx.conf`, set in `conf.d/server-forge.conf`), rate-limit zones `general` (10r/s) and `api` (30r/s); the default site closes requests for unknown hosts (444); UFW 80/tcp and 443/tcp; with CrowdSec, the `nginx` collection and nginx's logs in its acquisition |
+| `postgresql` | installs the distro's PostgreSQL (16 on 24.04, 18 on 26.04), listening on localhost only; memory settings from RAM in `conf.d/server-forge.conf` (`shared_buffers` 1/4, `effective_cache_size` 3/4, `maintenance_work_mem` 1/16 up to 2GB, `work_mem` 1/256 from 4MB); with `SF_POSTGRES_DB`, a role and a database of that name with a generated password |
+| `redis` | installs the distro's Redis (7.0 on 24.04, 8.0 on 26.04), listening on localhost only, protected mode, a generated `requirepass`, `maxmemory` 1/10 of RAM (at least 64mb) with `allkeys-lru` (a cache: old keys are evicted when full), in `/etc/redis/server-forge.conf` included at the end of `redis.conf` |
 | `zabbix-agent` | adds Zabbix's apt repository (key checked by sha256) and installs Zabbix agent 2 `SF_ZABBIX_VERSION`; sets `Server`, `ServerActive`, `Hostname` (and the TLS keys) in `zabbix_agent2.conf`; UFW 10050/tcp from `SF_ZABBIX_SERVER` only. In no profile: pick it in the wizard or `SF_COMPONENTS` |
 | `server-shell` | runs server-shell's `install.sh` as the admin (`--profile server`; it may ask its own questions); `server-forge update` runs `server-shell update`, a second `install` leaves it alone. Only on a terminal |
 
@@ -114,7 +117,7 @@ server-forge list                              components, profiles, what is ins
 | `minimal` | `base admin-user ufw ssh crowdsec unattended-upgrades audit` |
 | `web` | minimal + `nginx server-shell` |
 | `docker-host` | minimal + `docker nginx server-shell` |
-| `db` | minimal + `server-shell` |
+| `db` | minimal + `postgresql redis server-shell` |
 
 Components always run in the order of the table above. `doctor` also prints `SKIP` (not possible here, e.g. auditd in a container), `WARN`
 (e.g. reboot required, lynis report older than 40 days) and `INFO` (the lynis hardening index and its age).
@@ -142,7 +145,18 @@ Zabbix, on the host: *Encryption* → *Connections to host* PSK, *Connections fr
 identity and key. With `no`, agent traffic is not encrypted. Register the host in Zabbix yourself, with the same
 host name.
 
-More components (PostgreSQL, Redis, Node via mise + PM2, restic backups, Tailscale) are on the
+**PostgreSQL.** The install that creates `SF_POSTGRES_DB` prints its URL once,
+`postgresql://<db>:<password>@127.0.0.1:5432/<db>`; the password stays in `/etc/server-forge/secrets` as
+`POSTGRES_<DB>_PASSWORD`. Changing `SF_POSTGRES_DB` adds the new database and keeps the old one. A role that already
+exists without that secret stops the install (its password is never reset). To change a memory setting, put it in a
+later file of the same directory, e.g. `/etc/postgresql/16/main/conf.d/zz-local.conf`, and restart PostgreSQL.
+**Redis.** The install that generates the password prints it once; it stays in `/etc/server-forge/secrets` as
+`REDIS_PASSWORD`. Connect with `REDISCLI_AUTH=<password> redis-cli` or `redis://:<password>@127.0.0.1:6379`.
+
+PostgreSQL and Redis listen on 127.0.0.1 only, which Docker containers cannot reach: run the app on the host or
+the database in Compose.
+
+More components (Node via mise + PM2, restic backups, Tailscale) are on the
 [roadmap](docs/ROADMAP.md).
 
 `uninstall` never removes `base`, `admin-user`, `ufw` or `ssh`: undoing them would reopen the server.
@@ -151,7 +165,8 @@ server-forge's drop-in (Ubuntu's default security updates continue); `audit` rem
 and reports; `docker` purges the packages and removes its repository and `daemon.json` but keeps `/var/lib/docker` (images,
 volumes); `nginx` removes (not purges) the packages and server-forge's nginx files, keeping your sites and
 `/etc/letsencrypt`, and closes 80/443 unless they are in `SF_UFW_ALLOW`; `zabbix-agent` purges the agent and removes
-its repository, key, PSK (file and secret) and firewall rule; `server-shell` runs `server-shell uninstall` as the admin (dotfiles back, system packages stay).
+its repository, key, PSK (file and secret) and firewall rule; `postgresql` removes (not purges) the packages and its
+`conf.d` file, keeping `/var/lib/postgresql`, the roles and their secrets; `redis` removes the package, its config file and include line, and `REDIS_PASSWORD`; `server-shell` runs `server-shell uninstall` as the admin (dotfiles back, system packages stay).
 
 ## What it writes
 
@@ -169,6 +184,8 @@ its repository, key, PSK (file and secret) and firewall rule; `server-shell` run
   nginx's logs)
 - `/etc/apt/sources.list.d/zabbix.sources`, `/etc/apt/preferences.d/zabbix`, `/etc/apt/keyrings/zabbix.gpg`,
   `/etc/zabbix/zabbix_agent2.conf` (keys at its end, after `# server-forge`), `/etc/zabbix/server-forge.psk`
+- `/etc/postgresql/<version>/main/conf.d/server-forge.conf`
+- `/etc/redis/server-forge.conf` (0640) and its `include` line at the end of `/etc/redis/redis.conf`
 - `/etc/audit/rules.d/50-server-forge.rules`, `server-forge-lynis.service` and `.timer` (the distro's daily
   `lynis.timer` is disabled)
 - the system changes listed per component above

@@ -9,10 +9,12 @@ LOG=/var/log/server-forge.log
 
 die() { printf 'server-forge: %s\n' "$*" >&2; exit 1; }
 
+os_version() { sed -n 's/^VERSION_ID=//p' "${SF_OS_RELEASE:-/etc/os-release}" | tr -d '"'; }
+
 require_system() {
   local f=${SF_OS_RELEASE:-/etc/os-release} id ver
   id=$(sed -n 's/^ID=//p' "$f" | tr -d '"')
-  ver=$(sed -n 's/^VERSION_ID=//p' "$f" | tr -d '"')
+  ver=$(os_version)
   case "$id:$ver" in
     ubuntu:24.04 | ubuntu:26.04) ;;
     *) die "needs Ubuntu 24.04 or 26.04 (this is ${id:-unknown} ${ver:-})" ;;
@@ -80,8 +82,16 @@ gen_password() {
 # update), refresh the lists once and retry.
 apt_get() {
   local o=(-y -q -o Acquire::Retries=3 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
-  DEBIAN_FRONTEND=noninteractive apt-get "${o[@]}" "$@" && return
-  apt-get update -q -o Acquire::Retries=3 && DEBIAN_FRONTEND=noninteractive apt-get "${o[@]}" "$@"
+  if ! DEBIAN_FRONTEND=noninteractive apt-get "${o[@]}" "$@"; then
+    apt-get update -q -o Acquire::Retries=3 && DEBIAN_FRONTEND=noninteractive apt-get "${o[@]}" "$@" || return
+  fi
+  wait_systemd
+}
+
+# A libc6 upgrade makes systemd re-execute itself: for a few seconds systemctl cannot connect ("Connection refused").
+wait_systemd() {
+  local i
+  for i in $(seq 30); do systemctl show -p Version --value >/dev/null 2>&1 && return; sleep 1; done
 }
 
 # put_file PATH: stdin to PATH (0644), only when the content differs, so a second run changes nothing.
@@ -90,6 +100,21 @@ put_file() {
   tmp=$(mktemp)
   cat >"$tmp"
   if cmp -s "$tmp" "$1"; then rm -f "$tmp"; else install -m 644 "$tmp" "$1"; rm -f "$tmp"; fi
+}
+
+# pkg_installed PKG...: every PKG is installed.
+pkg_installed() {
+  local p
+  for p; do [ "$(dpkg-query -W -f '${db:Status-Status}' "$p" 2>/dev/null)" = installed ] || return 1; done
+}
+
+mem_mb() { echo $(($(awk '/^MemTotal:/ { print $2 }' /proc/meminfo) / 1024)); }
+
+# loopback_only PORT: something listens on TCP PORT, and only on 127.0.0.1 / ::1.
+loopback_only() {
+  local a
+  a=$(ss -ltnH "sport = :$1" | awk '{ print $4 }')
+  [ -n "$a" ] && ! grep -Evq '^(127\.0\.0\.1|\[::1\]):' <<<"$a"
 }
 
 valid_port() { [[ $1 =~ ^[0-9]{1,5}$ ]] && [ "$1" -ge 1 ] && [ "$1" -le 65535 ]; }
