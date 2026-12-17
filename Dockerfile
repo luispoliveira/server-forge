@@ -3,7 +3,9 @@
 ARG BASE=ubuntu:24.04
 FROM ${BASE}
 ENV DEBIAN_FRONTEND=noninteractive container=docker
-RUN apt-get update \
+# security.ubuntu.com 404s from CI runners while it republishes; archive carries the same -security pockets.
+RUN sed -i 's|http://security.ubuntu.com/ubuntu|http://archive.ubuntu.com/ubuntu|' /etc/apt/sources.list.d/ubuntu.sources \
+ && apt-get update \
  && apt-get install -y --no-install-recommends systemd systemd-sysv dbus openssh-server sudo git curl ca-certificates iproute2 tzdata \
  && rm -rf /var/lib/apt/lists/*
 COPY . /src
