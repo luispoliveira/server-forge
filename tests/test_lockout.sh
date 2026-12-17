@@ -36,4 +36,19 @@ grep -q 'ssh -p 2222 alice@' <<<"$out" && pass "login command shown" || fail "lo
 check_not "drop-in rolled back" test -e /etc/ssh/sshd_config.d/00-server-forge.conf
 check "listening on 22 again" bash -c 'ss -tln | grep -q ":22 "'
 check_not "ssh not recorded" grep -qx 'component ssh' /var/lib/server-forge/state
+
+echo "public SSH closed (ssh-private)"
+ST=/var/lib/server-forge/state
+TS="in on tailscale0 to any port 2222 proto tcp"
+{ cat /root/answers.env; echo 'SF_COMPONENTS="ufw ssh"'; } > /var/tmp/priv.env
+check "ufw and ssh install" "$SF" install --yes --config /var/tmp/priv.env
+# What tailscale does after a confirmed tailnet login: public rule gone, the fact recorded.
+ufw delete allow 2222/tcp >/dev/null; sed -i '\|^ufw-rule 2222/tcp$|d' "$ST"; echo ssh-private >> "$ST"
+check "install again while private" "$SF" install --yes --config /var/tmp/priv.env
+check "ssh allowed on tailscale0" bash -c "ufw show added | grep -qxF 'ufw allow $TS'"
+check "tailscale0 rule recorded" grep -qxF "ufw-rule $TS" "$ST"
+check_not "public ssh not reopened" bash -c "ufw show added | grep -qxF 'ufw allow 2222/tcp'"
+out=$("$SF" doctor 2>&1)
+grep -Eq 'PASS.*2222/tcp on tailscale0' <<<"$out" && pass "doctor checks ssh on tailscale0" || fail "doctor checks ssh on tailscale0"
+grep -Eq 'FAIL.*(firewall|SSH)' <<<"$out" && fail "no firewall/ssh FAIL in doctor" || pass "no firewall/ssh FAIL in doctor"
 done_tests

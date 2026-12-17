@@ -44,6 +44,8 @@ check_out "minimal selects every component in order" '^Components: base admin-us
 check_out "protection runs after access" '^Components: ssh crowdsec audit$' "$SF" plan --yes --config /var/tmp/order2.env
 { cat /root/answers.env; echo 'SF_COMPONENTS="ssh base"'; } > /var/tmp/order.env
 check_out "explicit components keep fixed order" '^Components: base ssh$' "$SF" plan --yes --config /var/tmp/order.env
+{ cat /root/answers.env; echo 'SF_COMPONENTS="crowdsec tailscale ssh ufw"'; echo SF_TAILSCALE_AUTHKEY=tskey-auth-TEST; } > /var/tmp/order5.env
+check_out "tailscale runs right after ssh" '^Components: ufw ssh tailscale crowdsec$' "$SF" plan --yes --config /var/tmp/order5.env
 { cat /root/answers.env; echo 'SF_PROFILE=docker-host'; } > /var/tmp/dh.env
 check_out "docker-host adds docker, nginx and server-shell last" '^Components: base admin-user ufw ssh crowdsec unattended-upgrades audit docker nginx server-shell$' "$SF" plan --yes --config /var/tmp/dh.env
 { cat /root/answers.env; echo 'SF_PROFILE=web'; } > /var/tmp/web.env

@@ -10,7 +10,7 @@ Profile: minimal · Components: base admin-user ufw ssh crowdsec unattended-upgr
 Plan
   base: apt upgrade, then install: curl wget git vim htop tree unzip jq ca-certificates gnupg chrony
   admin-user: create user alice (bash, group sudo, password from /etc/server-forge/secrets)
-  ufw: allow: 22/tcp 2222/tcp (the current SSH port stays open until ssh confirms the new one)
+  ufw: allow: 22/tcp, 2222/tcp (the current SSH port stays open until ssh confirms the new one)
   ssh: write /etc/ssh/sshd_config.d/00-server-forge.conf: port 22 -> 2222, keys only, no root, only alice
   crowdsec: install crowdsec crowdsec-firewall-bouncer-nftables, collections linux and sshd
   unattended-upgrades: security origins only, reboot automatically at 04:00 when needed
@@ -58,7 +58,9 @@ curl -fsSL https://raw.githubusercontent.com/luispoliveira/server-forge/main/too
 guards (the admin has a key, the firewall allows the new port, `sshd -t` passes). `server-shell` is skipped
 (`SKIP` in the plan and in the output): its packages need the admin's sudo password, so it is added later with
 `server-forge install` on a terminal. Once installed, `update` keeps it current without questions. `node` needs
-server-shell's Node, so it is skipped with it, and runs headless once server-shell is installed.
+server-shell's Node, so it is skipped with it, and runs headless once server-shell is installed. `tailscale` joins
+with the auth key in the environment (`SF_TAILSCALE_AUTHKEY=tskey-auth-… server-forge install --yes …`; never saved);
+closing public SSH needs the login test, so `--yes` refuses `SF_TAILSCALE_CLOSE_SSH=yes` until it is closed.
 
 ### Answers file
 
@@ -75,6 +77,7 @@ here: they are generated (or typed in the wizard) and kept in `/etc/server-forge
 | `SF_ADMIN_PUBKEY` | — | public key for the admin; root's `authorized_keys` are copied too |
 | `SF_SSH_PORT` | `2222` | SSH port |
 | `SF_UFW_ALLOW` | — | extra firewall rules, e.g. `80/tcp 443/tcp` |
+| `SF_TAILSCALE_CLOSE_SSH` | `no` | `yes`/`no`: SSH only through the tailnet (see **Tailscale** below) |
 | `SF_CROWDSEC_ALLOWLIST` | — | IPs/CIDRs CrowdSec must never ban, e.g. `203.0.113.7 198.51.100.0/24`; removing an entry removes it from the allowlist (in the wizard, `none` clears it) |
 | `SF_UPGRADES_REBOOT` | `yes` | `yes`/`no`: reboot automatically when a security update needs it |
 | `SF_UPGRADES_REBOOT_TIME` | `04:00` | time of that reboot (`HH:MM`, server timezone) |
@@ -108,6 +111,7 @@ server-forge list                              components, profiles, what is ins
 | `admin-user` | creates the admin user in group `sudo` (password required for sudo); merges your key and root's keys into its `authorized_keys` |
 | `ufw` | default deny incoming / allow outgoing; allows the current SSH port, the new one and `SF_UFW_ALLOW`; enables UFW |
 | `ssh` | writes `/etc/ssh/sshd_config.d/00-server-forge.conf`: port, no root, no passwords, only the admin, `MaxAuthTries 3`, `LogLevel VERBOSE`; keeps OpenSSH's default (post-quantum) algorithms; reloads sshd, asks for a login test, then closes the old port |
+| `tailscale` | adds Tailscale's apt repository (key checked by sha256), installs Tailscale and joins the tailnet as the server's hostname with an auth key (`SF_TAILSCALE_AUTHKEY`, or asked hidden; used once, never written anywhere). With `SF_TAILSCALE_CLOSE_SSH=yes`, closes public SSH after a login test over the tailnet. In no profile: pick it in the wizard or `SF_COMPONENTS` |
 | `crowdsec` | adds CrowdSec's apt repository (key checked by sha256, no `curl | sh`), installs the engine and the nftables firewall bouncer, the `linux` and `sshd` collections, and the `server-forge` allowlist. No Console enrollment |
 | `unattended-upgrades` | security updates only (release and ESM security origins), optional automatic reboot; its own apt drop-in, no mail |
 | `audit` | auditd with a small rule set (identity files, sudoers, SSH config, server-forge, logins, time; keys `sf-*`); lynis at the end of the install and monthly |
@@ -132,6 +136,17 @@ Components always run in the order of the table above. `doctor` also prints `SKI
 
 **Banned yourself?** From the provider's console: `cscli decisions delete --ip <your ip>`, then add it to
 `SF_CROWDSEC_ALLOWLIST` and run `server-forge install` again. `ausearch -k sf-sshd` shows who changed the SSH config.
+
+**Tailscale.** Create an auth key in the Tailscale admin console (*Settings → Keys*); it is needed only for the first
+join. OpenSSH stays the SSH server (no Tailscale SSH). With `SF_TAILSCALE_CLOSE_SSH=yes` the install allows
+`SF_SSH_PORT/tcp` on `tailscale0`, asks you to log in with `ssh -p PORT admin@<tailnet IP>` from a new terminal, and
+only then deletes the public rule; from then on `ufw`, `ssh`, `install` and `update` keep SSH on the tailnet only, and
+`doctor` fails if a public SSH rule appears. Changing `SF_SSH_PORT` keeps it on the tailnet. Closing needs the `ufw`
+component. If the tailnet is unreachable (node key expired, logged out, tailscaled down), SSH is too: use the
+provider's console, set `SF_TAILSCALE_CLOSE_SSH=no` in `/etc/server-forge/answers.env` and run
+`server-forge install --yes`; it reopens public SSH first and needs no auth key. Disable key expiry for the server
+in the admin console to avoid this. CrowdSec can ban tailnet
+addresses after failed logins like any other; add `100.64.0.0/10` to `SF_CROWDSEC_ALLOWLIST` to prevent that.
 
 **Docker ports.** Docker writes its own firewall rules, so UFW does not stop a published port. `daemon.json` makes
 `-p 8080:80` and Compose `ports: ["8080:80"]` listen on 127.0.0.1 only: put NGINX in front. To publish to the world
@@ -189,9 +204,6 @@ restic -r sftp://USER@HOST:23/server-forge/HOSTNAME \
 
 The PostgreSQL dump restores with `psql -f all.sql` as `postgres`.
 
-More components (Tailscale) are on the
-[roadmap](docs/ROADMAP.md).
-
 `uninstall` never removes `base`, `admin-user`, `ufw` or `ssh`: undoing them would reopen the server.
 `uninstall crowdsec` purges CrowdSec and its repository (UFW stays as it is); `unattended-upgrades` removes only
 server-forge's drop-in (Ubuntu's default security updates continue); `audit` removes auditd and lynis but keeps logs
@@ -202,16 +214,21 @@ its repository, key, PSK (file and secret) and firewall rule; `postgresql` remov
 `conf.d` file, keeping `/var/lib/postgresql`, the roles and their secrets; `redis` removes the package, its config file and include line, and `REDIS_PASSWORD`; `server-shell` runs `server-shell uninstall` as the admin (dotfiles back, system packages stay); `node` stops and
 removes `pm2-<admin>.service` (the apps stop with it) and server-forge's mise `conf.d` file, leaving server-shell, mise
 and Node; PM2 stays in mise's installs until the admin runs `mise prune`; `backups` removes the timer, its service and
-`server-forge-backup`, and keeps the key, `BACKUP_PASSWORD` and the repository on the box.
+`server-forge-backup`, and keeps the key, `BACKUP_PASSWORD` and the repository on the box; `tailscale` refuses while
+public SSH is closed (set `SF_TAILSCALE_CLOSE_SSH=no` and run `install` first; `uninstall` without a name stops there
+too, before the components after it), otherwise logs the node out of the tailnet and purges the package, its
+repository and key.
 
 ## What it writes
 
 - `/opt/server-forge` (the clone) and `/usr/local/sbin/server-forge`
 - `/etc/server-forge/answers.env` and `/etc/server-forge/secrets` (both 0600)
-- `/var/lib/server-forge/state` (installed components, firewall rules it added)
+- `/var/lib/server-forge/state` (installed components, firewall rules it added, `ssh-private` while public SSH is
+  closed by `tailscale`)
 - `/var/log/server-forge.log` (full output of every apply, 0600)
 - `/etc/apt/sources.list.d/crowdsec.sources`, `/etc/apt/preferences.d/crowdsec`, `/etc/apt/keyrings/crowdsec.asc`
   and the nftables tables `crowdsec`/`crowdsec6` (next to UFW's)
+- `/etc/apt/sources.list.d/tailscale.sources`, `/etc/apt/keyrings/tailscale.gpg`
 - `/etc/apt/apt.conf.d/52server-forge-upgrades`
 - `/etc/apt/sources.list.d/docker.sources`, `/etc/apt/keyrings/docker.asc`, `/etc/docker/daemon.json`
 - `/etc/nginx/conf.d/server-forge.conf`, `/etc/nginx/snippets/server-forge-headers.conf`,

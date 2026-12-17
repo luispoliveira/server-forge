@@ -17,11 +17,12 @@ validate_ufw() {
   done
 }
 
-ufw_rules() { printf '%s\n' "$(current_ssh_port)/tcp" "$SF_SSH_PORT/tcp" ${SF_UFW_ALLOW:-} | awk '!seen[$0]++'; }
+# One rule per line; the SSH rules may contain spaces (on tailscale0 while public SSH is closed).
+ufw_rules() { printf '%s\n' "$(ssh_ufw_rule "$(current_ssh_port)")" "$(ssh_ufw_rule "$SF_SSH_PORT")" ${SF_UFW_ALLOW:-} | awk '!seen[$0]++'; }
 
 plan_ufw() {
   echo "default deny incoming, allow outgoing"
-  echo "allow: $(ufw_rules | tr '\n' ' ')(the current SSH port stays open until ssh confirms the new one)"
+  echo "allow: $(ufw_rules | paste -sd, - | sed 's/,/, /g') (the current SSH port stays open until ssh confirms the new one)"
 }
 
 apply_ufw() {
@@ -29,17 +30,22 @@ apply_ufw() {
   apt_get install ufw
   ufw default deny incoming
   ufw default allow outgoing
-  for r in $(ufw_rules); do
-    if ! ufw show added | grep -qxF "ufw allow $r"; then
-      ufw allow "$r"
+  while IFS= read -r r; do
+    if ! ufw_allows "$r"; then
+      # shellcheck disable=SC2086 # a rule is several ufw words
+      ufw allow $r
       state_add "ufw-rule $r" # only rules we added are ever deleted
     fi
-  done
+  done < <(ufw_rules)
   ufw --force enable
 }
 
 doctor_ufw() {
   doctor_check "firewall active" bash -c 'ufw status | grep -q "Status: active"'
   doctor_check "firewall denies incoming by default" bash -c 'ufw status verbose | grep -q "deny (incoming)"'
-  doctor_check "firewall allows SSH port $SF_SSH_PORT/tcp" bash -c "ufw status | grep -Eq '^$SF_SSH_PORT/tcp +ALLOW'"
+  if state_has ssh-private; then
+    doctor_check "firewall allows SSH port $SF_SSH_PORT/tcp on tailscale0" ufw_allows "$(ssh_ufw_rule "$SF_SSH_PORT")"
+  else
+    doctor_check "firewall allows SSH port $SF_SSH_PORT/tcp" bash -c "ufw status | grep -Eq '^$SF_SSH_PORT/tcp +ALLOW'"
+  fi
 }

@@ -17,7 +17,8 @@ component; never copy its code here.
   save answers → `apply_*` each in a subshell (`set -eE`, ERR trap, output to `/var/log/server-forge.log`) → state.
   `update` = pull + `install --yes` limited to the components in the state (`SF_ONLY`).
 - `lib/common.sh`: `die`, `require_system`, answers file (`load_answers` parses, never sources), state
-  (`/var/lib/server-forge/state`: `component <name>`, `ufw-rule <port/proto>`), secrets (`/etc/server-forge/secrets`,
+  (`/var/lib/server-forge/state`: `component <name>`, `ufw-rule <rule>`, `ssh-private` while tailscale closed public
+  SSH; `ssh_ufw_rule` gives the SSH rule for either case), secrets (`/etc/server-forge/secrets`,
   0600), validators, `current_ssh_port`, `doctor_check`.
 - `lib/ui.sh`: gum v2.0.2 (sha256 pinned per arch, cached in `.cache/`) or plain prompts on `/dev/tty`. Messages go
   to fd 3 (the real stdout) because component output goes to the log. `SF_UI=plain` forces the fallback.

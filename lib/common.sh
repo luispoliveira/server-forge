@@ -52,6 +52,8 @@ save_answers() {
   mv "$ANSWERS.tmp" "$ANSWERS"
 }
 
+# State lines: "component <name>", "ufw-rule <rule>" (only these rules are ever deleted), "ssh-private" (public SSH
+# closed by tailscale; SSH is allowed only on tailscale0).
 state_has() { [ -f "$STATE" ] && grep -qxF -- "$*" "$STATE"; }
 state_add() { mkdir -p "${STATE%/*}"; state_has "$*" || printf '%s\n' "$*" >>"$STATE"; }
 state_del() { [ -f "$STATE" ] || return 0; grep -vxF -- "$*" "$STATE" >"$STATE.tmp" || true; mv "$STATE.tmp" "$STATE"; }
@@ -79,11 +81,13 @@ gen_password() {
 }
 
 # apt_get ARGS...: non-interactive apt-get; when it fails (e.g. 404 because a mirror republished since the last
-# update), refresh the lists once and retry.
+# update, or no lists yet), refresh the lists and retry; if that fails too (a mirror half-way through a sync), wait
+# 30s and try once more.
 apt_get() {
   local o=(-y -q -o Acquire::Retries=3 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold)
+  apt_try() { apt-get update -q -o Acquire::Retries=3 && DEBIAN_FRONTEND=noninteractive apt-get "${o[@]}" "$@"; }
   if ! DEBIAN_FRONTEND=noninteractive apt-get "${o[@]}" "$@"; then
-    apt-get update -q -o Acquire::Retries=3 && DEBIAN_FRONTEND=noninteractive apt-get "${o[@]}" "$@" || return
+    apt_try "$@" || { sleep 30; apt_try "$@"; } || return
   fi
   wait_systemd
 }
@@ -143,6 +147,14 @@ valid_ip_or_cidr() {
 }
 
 # The port sshd uses now (first one), from its effective config.
+# ssh_ufw_rule PORT: the UFW rule (as given to "ufw allow") that lets SSH in on PORT: from anywhere, or only through
+# the tailnet while public SSH is closed. ufw, ssh and tailscale all use it, so the strings never drift.
+ssh_ufw_rule() { if state_has ssh-private; then ssh_tailnet_rule "$1"; else echo "$1/tcp"; fi; }
+ssh_tailnet_rule() { echo "in on tailscale0 to any port $1 proto tcp"; }
+
+# ufw_allows RULE: UFW has RULE among its user rules (whoever added it).
+ufw_allows() { ufw show added 2>/dev/null | grep -qxF "ufw allow $1"; }
+
 current_ssh_port() {
   local p
   # sshd -T needs its runtime dir, which a socket-activated sshd only creates on the first connection.
