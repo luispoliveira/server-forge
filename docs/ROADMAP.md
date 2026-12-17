@@ -75,8 +75,8 @@ tick its items here and add `_(change <name>)_`.
 
 - [x] `postgresql`: distro PostgreSQL (16 on 24.04, 18 on 26.04), localhost only, memory from RAM in `conf.d`, optional app database + role (`SF_POSTGRES_DB`) with a generated password _(change `databases`)_
 - [x] `redis`: distro Redis, localhost, `requirepass` generated, `maxmemory` 1/10 of RAM with `allkeys-lru` _(change `databases`)_
-- [ ] `node`: Node 26 via mise (needs `server-shell`) + PM2 with `pm2 startup` for the admin user.
-- [ ] `backups`: restic to SFTP, systemd timer, `pg_dump` hook, retention, `doctor` checks the last snapshot age.
+- [x] `node`: Node 26 comes from server-shell (mise); the component is PM2 as a mise tool in a `conf.d` file of its own and its own `pm2-<admin>.service` through mise's shims (survives Node/PM2 upgrades); skipped with server-shell _(change `node-backups`)_
+- [x] `backups`: restic (distro) to an SFTP storage box with a generated key and password, nightly timer at 02:30, `pg_dumpall` first, 7 daily / 4 weekly / 6 monthly, `doctor` fails past 48 hours _(change `node-backups`)_
 
 ## Phase 5 — access and polish
 

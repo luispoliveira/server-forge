@@ -43,6 +43,12 @@ grep -q 'not newer than the Zabbix server' <<<"$out" && pass "version question w
 grep -q 'SF_ZABBIX_SERVER=192.0.2.10' <<<"$out" && pass "summary shows the Zabbix server" || fail "summary shows the Zabbix server"
 grep -q 'SF_ZABBIX_VERSION=8.0' <<<"$out" && pass "summary shows the chosen version" || fail "summary shows the chosen version"
 grep -q 'not encrypted' <<<"$out" && pass "plan says PSK off is not encrypted" || fail "plan says PSK off is not encrypted"
+# backups picked by hand: host, user, port, repo, extra paths (defaults); then n to the plan.
+out=$(pty "\nbackups\n192.0.2.20\nu123\n\n\n\nn\n" "SF_UI=plain $SF install")
+grep -q 'SF_BACKUP_HOST=192.0.2.20' <<<"$out" && pass "summary shows the backup host" || fail "summary shows the backup host"
+grep -q 'SF_BACKUP_PORT=23' <<<"$out" && pass "backup port defaults to 23" || fail "backup port defaults to 23"
+grep -q "SF_BACKUP_REPO=server-forge/$(hostname)" <<<"$out" && pass "repository defaults to server-forge/<hostname>" || fail "repository defaults to server-forge/<hostname>"
+grep -q 'sftp://u123@192.0.2.20:23/' <<<"$out" && pass "plan shows the repository URL" || fail "plan shows the repository URL"
 check_not "declined plan writes no state" test -e /var/lib/server-forge/state
 
 done_tests

@@ -57,7 +57,8 @@ curl -fsSL https://raw.githubusercontent.com/luispoliveira/server-forge/main/too
 `--yes` skips the wizard and the confirmation; the login test is skipped too, so the SSH change relies on the other
 guards (the admin has a key, the firewall allows the new port, `sshd -t` passes). `server-shell` is skipped
 (`SKIP` in the plan and in the output): its packages need the admin's sudo password, so it is added later with
-`server-forge install` on a terminal. Once installed, `update` keeps it current without questions.
+`server-forge install` on a terminal. Once installed, `update` keeps it current without questions. `node` needs
+server-shell's Node, so it is skipped with it, and runs headless once server-shell is installed.
 
 ### Answers file
 
@@ -82,6 +83,11 @@ here: they are generated (or typed in the wizard) and kept in `/etc/server-forge
 | `SF_ZABBIX_HOSTNAME` | `SF_HOSTNAME` (or the current hostname) | the host's name in Zabbix (`Hostname`) |
 | `SF_ZABBIX_PSK` | `no` | `yes`/`no`: encrypt agent traffic with a pre-shared key |
 | `SF_POSTGRES_DB` | — | application database and role (lower-case letters, digits, `_`); empty: none |
+| `SF_BACKUP_HOST` | — (required by `backups`) | the storage box: host name or IP address |
+| `SF_BACKUP_USER` | — (required by `backups`) | the storage box user |
+| `SF_BACKUP_PORT` | `23` | the storage box's SSH port (SFTP) |
+| `SF_BACKUP_REPO` | `server-forge/<hostname>` | the restic repository's path on the box (relative to the user's home) |
+| `SF_BACKUP_PATHS` | — | extra absolute paths to back up, separated by spaces |
 
 ## Commands
 
@@ -111,11 +117,13 @@ server-forge list                              components, profiles, what is ins
 | `redis` | installs the distro's Redis (7.0 on 24.04, 8.0 on 26.04), listening on localhost only, protected mode, a generated `requirepass`, `maxmemory` 1/10 of RAM (at least 64mb) with `allkeys-lru` (a cache: old keys are evicted when full), in `/etc/redis/server-forge.conf` included at the end of `redis.conf` |
 | `zabbix-agent` | adds Zabbix's apt repository (key checked by sha256) and installs Zabbix agent 2 `SF_ZABBIX_VERSION`; sets `Server`, `ServerActive`, `Hostname` (and the TLS keys) in `zabbix_agent2.conf`; UFW 10050/tcp from `SF_ZABBIX_SERVER` only. In no profile: pick it in the wizard or `SF_COMPONENTS` |
 | `server-shell` | runs server-shell's `install.sh` as the admin (`--profile server`; it may ask its own questions); `server-forge update` runs `server-shell update`, a second `install` leaves it alone. Only on a terminal |
+| `node` | PM2 for the admin's Node apps, on top of the Node 26 that server-shell installs with mise (no second Node): `"npm:pm2" = "latest"` in the admin's `~/.config/mise/conf.d/server-forge.toml` (server-shell's `config.toml` is not touched), and `pm2-<admin>.service`, enabled at boot, running `pm2 resurrect` through mise's shims so Node and PM2 upgrades do not break it. Needs `server-shell`: selected with it, or installed before |
+| `backups` | installs restic (Ubuntu's) and backs up, every night at 02:30 (up to 15 min later; a missed run happens after boot), those of `/etc /home /root /var/www /opt /var/backups` that exist plus `SF_BACKUP_PATHS`, to `sftp://SF_BACKUP_USER@SF_BACKUP_HOST:SF_BACKUP_PORT/SF_BACKUP_REPO`, with an SSH key of its own and a generated password. With PostgreSQL installed, `pg_dumpall` to `/var/backups/postgresql/all.sql` (0600) first; a failed dump fails the run. Keeps 7 daily, 4 weekly and 6 monthly snapshots, prunes on Sundays. In no profile: pick it in the wizard or `SF_COMPONENTS` |
 
 | Profile | Components |
 |---|---|
 | `minimal` | `base admin-user ufw ssh crowdsec unattended-upgrades audit` |
-| `web` | minimal + `nginx server-shell` |
+| `web` | minimal + `nginx server-shell node` |
 | `docker-host` | minimal + `docker nginx server-shell` |
 | `db` | minimal + `postgresql redis server-shell` |
 
@@ -156,7 +164,32 @@ later file of the same directory, e.g. `/etc/postgresql/16/main/conf.d/zz-local.
 PostgreSQL and Redis listen on 127.0.0.1 only, which Docker containers cannot reach: run the app on the host or
 the database in Compose.
 
-More components (Node via mise + PM2, restic backups, Tailscale) are on the
+**Node apps (PM2).** Start an app as the admin (`pm2 start app.js --name app`), then `pm2 save`: at boot,
+`pm2-<admin>.service` brings back the saved list. An app that was not saved does not come back. `doctor` checks that
+the unit is enabled and active and that `pm2 ping` answers. When `install` or `update` brings a new PM2, it runs `pm2 save`
+and restarts the unit (as `pm2 update` does), so the running apps come back on the new PM2.
+
+**Backups.** The install that generates the key prints its public key: add it to the box (on a Hetzner storage box,
+`~/.ssh/authorized_keys` of `SF_BACKUP_USER`, with SSH support on). On a terminal the install waits for you to confirm
+and creates the repository; with `--yes`, or when the box cannot be reached, it warns and the first nightly run creates
+it. The install that generates the repository password prints it once (also in `/etc/server-forge/secrets` as
+`BACKUP_PASSWORD`): **keep a copy off this server** (a password manager): the secrets file is in the backup itself, and
+without the password no backup can be read. `doctor` fails when the latest snapshot is older than 48 hours or there is
+none. Docker volumes (`/var/lib/docker`) are not backed up; add their paths to `SF_BACKUP_PATHS` or dump them to
+`/var/backups` yourself. Run a backup now with `server-forge-backup`; any restic command on the repository with
+`server-forge-backup restic …`, e.g. `server-forge-backup restic snapshots`. To restore on any machine with restic, the
+key and the password:
+
+```sh
+export RESTIC_PASSWORD_COMMAND="sed -n 's/^BACKUP_PASSWORD=//p' /etc/server-forge/secrets"  # or RESTIC_PASSWORD=…
+restic -r sftp://USER@HOST:23/server-forge/HOSTNAME \
+  -o sftp.args='-i /root/.ssh/server-forge-backup -o IdentitiesOnly=yes -o UserKnownHostsFile=/root/.ssh/server-forge-backup.known_hosts' \
+  restore latest --target /var/tmp/restore --include /srv/data
+```
+
+The PostgreSQL dump restores with `psql -f all.sql` as `postgres`.
+
+More components (Tailscale) are on the
 [roadmap](docs/ROADMAP.md).
 
 `uninstall` never removes `base`, `admin-user`, `ufw` or `ssh`: undoing them would reopen the server.
@@ -166,7 +199,10 @@ and reports; `docker` purges the packages and removes its repository and `daemon
 volumes); `nginx` removes (not purges) the packages and server-forge's nginx files, keeping your sites and
 `/etc/letsencrypt`, and closes 80/443 unless they are in `SF_UFW_ALLOW`; `zabbix-agent` purges the agent and removes
 its repository, key, PSK (file and secret) and firewall rule; `postgresql` removes (not purges) the packages and its
-`conf.d` file, keeping `/var/lib/postgresql`, the roles and their secrets; `redis` removes the package, its config file and include line, and `REDIS_PASSWORD`; `server-shell` runs `server-shell uninstall` as the admin (dotfiles back, system packages stay).
+`conf.d` file, keeping `/var/lib/postgresql`, the roles and their secrets; `redis` removes the package, its config file and include line, and `REDIS_PASSWORD`; `server-shell` runs `server-shell uninstall` as the admin (dotfiles back, system packages stay); `node` stops and
+removes `pm2-<admin>.service` (the apps stop with it) and server-forge's mise `conf.d` file, leaving server-shell, mise
+and Node; PM2 stays in mise's installs until the admin runs `mise prune`; `backups` removes the timer, its service and
+`server-forge-backup`, and keeps the key, `BACKUP_PASSWORD` and the repository on the box.
 
 ## What it writes
 
@@ -185,6 +221,10 @@ its repository, key, PSK (file and secret) and firewall rule; `postgresql` remov
 - `/etc/apt/sources.list.d/zabbix.sources`, `/etc/apt/preferences.d/zabbix`, `/etc/apt/keyrings/zabbix.gpg`,
   `/etc/zabbix/zabbix_agent2.conf` (keys at its end, after `# server-forge`), `/etc/zabbix/server-forge.psk`
 - `/etc/postgresql/<version>/main/conf.d/server-forge.conf`
+- `/etc/systemd/system/pm2-<admin>.service` and the admin's `~/.config/mise/conf.d/server-forge.toml`
+- `/usr/local/sbin/server-forge-backup` (0700), `server-forge-backup.service` and `.timer`,
+  `/root/.ssh/server-forge-backup` (and `.pub`, `.known_hosts`; root's own `~/.ssh/config` and `known_hosts` are not
+  touched), `/var/backups/postgresql/all.sql`
 - `/etc/redis/server-forge.conf` (0640) and its `include` line at the end of `/etc/redis/redis.conf`
 - `/etc/audit/rules.d/50-server-forge.rules`, `server-forge-lynis.service` and `.timer` (the distro's daily
   `lynis.timer` is disabled)
