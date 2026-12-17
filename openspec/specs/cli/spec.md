@@ -43,7 +43,7 @@ Define the bootstrap and the server-forge command: subcommands, answers file, pr
 - **THEN** the run exits ≠ 0 and the message names the line
 
 ### Requirement: Profiles and selection
-`SF_PROFILE` SHALL be one of `minimal`, `web`, `docker-host`, `db` (default `minimal`) and select the components whose `PROFILES` list it. `SF_COMPONENTS`, when set, SHALL replace the profile selection. An unknown profile or component SHALL exit ≠ 0 before changing anything. Components run in the fixed order `base admin-user ufw ssh crowdsec unattended-upgrades audit docker nginx zabbix-agent server-shell`, whatever order they were given in.
+`SF_PROFILE` SHALL be one of `minimal`, `web`, `docker-host`, `db` (default `minimal`) and select the components whose `PROFILES` list it. `SF_COMPONENTS`, when set, SHALL replace the profile selection. An unknown profile or component SHALL exit ≠ 0 before changing anything. Components run in the fixed order `base admin-user ufw ssh crowdsec unattended-upgrades audit docker nginx postgresql redis zabbix-agent server-shell`, whatever order they were given in.
 
 #### Scenario: Profile minimal
 - **WHEN** `SF_PROFILE=minimal` and no `SF_COMPONENTS`
@@ -64,6 +64,10 @@ Define the bootstrap and the server-forge command: subcommands, answers file, pr
 #### Scenario: Profile web
 - **WHEN** `SF_PROFILE=web` and no `SF_COMPONENTS`
 - **THEN** the selection is the `minimal` components followed by `nginx server-shell`
+
+#### Scenario: Profile db
+- **WHEN** `SF_PROFILE=db` and no `SF_COMPONENTS`
+- **THEN** the selection is the `minimal` components followed by `postgresql redis server-shell`
 
 ### Requirement: Plan before apply
 `plan` SHALL print, per selected component, the changes it would make, and SHALL NOT change the system. `install` SHALL print the same plan and, on a terminal without `--yes`, ask for confirmation before applying; "no" exits 0 without changes. With `--yes` it SHALL apply without asking, and `--yes` without `--config` SHALL exit ≠ 0 when the answers needed by the selection are missing.
