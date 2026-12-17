@@ -2,7 +2,8 @@
 
 ## Purpose
 
-TBD - created by archiving change web-monitoring. Update Purpose after archive.
+Install Zabbix agent 2 from Zabbix's repository so that only the Zabbix server can reach it, optionally over
+PSK, without downgrading an installed agent, and let `doctor` check it.
 
 ## Requirements
 

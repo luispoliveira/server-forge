@@ -2,7 +2,8 @@
 
 ## Purpose
 
-TBD - created by archiving change web-monitoring. Update Purpose after archive.
+Install nginx and certbot from the distro with hardened defaults and an empty default site, open the web
+ports in the firewall, let CrowdSec read nginx's logs when it is installed, and let `doctor` check it.
 
 ## Requirements
 
